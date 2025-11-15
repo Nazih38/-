@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package user;
+
+service UserService {
+  rpc CreateUser(CreateUserRequest) returns (UserResponse);
+  rpc GetUser(GetUserRequest) returns (UserResponse);
+  rpc GetAllUsers(GetAllUsersRequest) returns (UserListResponse);
+  rpc UpdateUser(UpdateUserRequest) returns (UserResponse);
+  rpc DeleteUser(DeleteUserRequest) returns (SuccessResponse);
+}
+
+message User {
+  int32 id = 1;
+  string username = 2;
+  string full_name = 3;
+  string email = 4;
+  bool is_active = 5;
+  string created_at = 6;
+  bytes profile_image = 7;
+}
+
+message CreateUserRequest {
+  string username = 1;
+  string password = 2;
+  string full_name = 3;
+  string email = 4;
+  bytes profile_image = 5;
+}
+
+message UpdateUserRequest {
+  int32 id = 1;
+  string full_name = 2;
+  string email = 3;
+  bool is_active = 4;
+  bytes profile_image = 5;
+}
+
+message GetUserRequest {
+  int32 id = 1;
+}
+
+message GetAllUsersRequest {}
+
+message DeleteUserRequest {
+  int32 id = 1;
+}
+
+message UserResponse {
+  User user = 1;
+}
+
+message UserListResponse {
+  repeated User users = 1;
+}
+
+message SuccessResponse {
+  bool success = 1;
+  string message = 2;
+}
