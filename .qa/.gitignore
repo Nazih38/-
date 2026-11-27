@@ -1,0 +1,3 @@
+# Build output of the QA harness itself (the harness source is committed)
+bin/
+obj/

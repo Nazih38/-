@@ -110,7 +110,8 @@ Adding a language means adding a table — no UI script changes. Money is always
 
 ## Known limitations (MVP scope)
 
-- Cleaning/repair progress is not persisted across sessions.
+- Cleaning/repair **progress** is not persisted: a room saved mid-job restarts that job after loading
+  (a restored repair is re-queued and is not charged a second call-out fee).
 - Guests walk in straight lines unless a NavMesh is baked and a `NavMeshAgent` is present
   (the agent is optional; the fallback transform movement is used in the generated scene).
 - Status tinting targets URP's `_BaseColor` (the helper also writes `_Color` for Built-in).

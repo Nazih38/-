@@ -54,16 +54,25 @@ namespace HotelTycoon.Housekeeping
             _hotel = hotel;
             _economy = economy;
 
-            // Catch rooms that were already dirty when the scene started.
+            // Catch rooms that were already dirty (or out of order) in the authored scene.
             if (_hotel != null)
             {
                 IReadOnlyList<RoomController> rooms = _hotel.Rooms;
                 for (int i = 0; i < rooms.Count; i++)
                 {
                     RoomController room = rooms[i];
-                    if (room != null && room.Status == RoomStatus.NeedsCleaning)
+                    if (room == null)
+                    {
+                        continue;
+                    }
+
+                    if (room.Status == RoomStatus.NeedsCleaning)
                     {
                         QueueCleaning(room);
+                    }
+                    else if (room.Status == RoomStatus.UnderMaintenance)
+                    {
+                        RestoreMaintenanceTask(room);
                     }
                 }
             }
@@ -71,13 +80,39 @@ namespace HotelTycoon.Housekeeping
             StartCoroutine(TaskTicker());
         }
 
-        /// <summary>Hotel event handler: a room that just became dirty gets one job.</summary>
+        /// <summary>Hotel event handler: a dirty room gets a cleaning job; a restored repair keeps going.</summary>
         public void OnRoomStatusChanged(RoomController room, RoomStatus previous, RoomStatus current)
         {
             if (current == RoomStatus.NeedsCleaning)
             {
                 QueueCleaning(room);
+                return;
             }
+
+            // Job progress is not persisted. Without this, a room saved mid-repair would be
+            // restored as UnderMaintenance with no task and would stay out of service forever.
+            if (current == RoomStatus.UnderMaintenance && room != null && !HasMaintenanceTask(room.RoomId))
+            {
+                RestoreMaintenanceTask(room);
+            }
+        }
+
+        /// <summary>
+        /// Re-creates the job for a room that was already out of order when the game loaded.
+        /// The call-out fee was paid before saving, so restoring is free.
+        /// </summary>
+        private void RestoreMaintenanceTask(RoomController room)
+        {
+            MaintenanceTask task = new MaintenanceTask(
+                room.RoomId,
+                room.RoomNumber,
+                LocKeys.MaintenanceGuestReported,
+                _maintenanceDurationSeconds,
+                0d);
+
+            _maintenanceTasks.Add(task);
+            MaintenanceStarted?.Invoke(task);
+            HousekeepingChanged?.Invoke();
         }
 
         public void QueueCleaning(RoomController room)
@@ -116,8 +151,8 @@ namespace HotelTycoon.Housekeeping
                 return MaintenanceRequestResult.CannotAfford;
             }
 
-            room.SetStatus(RoomStatus.UnderMaintenance);
-
+            // The task is registered before the status change so the status listener sees
+            // an existing job and never queues a second, free one.
             MaintenanceTask task = new MaintenanceTask(
                 room.RoomId,
                 room.RoomNumber,
@@ -126,6 +161,7 @@ namespace HotelTycoon.Housekeeping
                 _maintenanceCalloutCost);
 
             _maintenanceTasks.Add(task);
+            room.SetStatus(RoomStatus.UnderMaintenance);
 
             MaintenanceStarted?.Invoke(task);
             HousekeepingChanged?.Invoke();

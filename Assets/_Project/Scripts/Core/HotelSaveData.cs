@@ -41,6 +41,11 @@ namespace HotelTycoon.Core
         public long balanceCents;
         public int language;
 
+        // Revenue booked since the last night audit. Persisted so an audit taken after a
+        // reload still reports the whole day instead of only the time since loading.
+        public double roomRevenueSinceAudit;
+        public int roomNightsSinceAudit;
+
         // World state
         public List<RoomSaveState> rooms = new List<RoomSaveState>();
         public List<GuestData> guests = new List<GuestData>();

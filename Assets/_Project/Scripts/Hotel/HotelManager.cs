@@ -490,6 +490,10 @@ namespace HotelTycoon.Hotel
                     data.guests.Add(pair.Value);
                 }
             }
+
+            // The audit window is part of the day's books, not a UI detail.
+            data.roomRevenueSinceAudit = (double)_roomRevenueSinceAudit;
+            data.roomNightsSinceAudit = _roomNightsSinceAudit;
         }
 
         public void ReadFrom(HotelSaveData data)
@@ -497,6 +501,9 @@ namespace HotelTycoon.Hotel
             _activeGuests.Clear();
             _arrivingGuests.Clear();
             _waitingGuests.Clear();
+
+            _roomRevenueSinceAudit = (decimal)data.roomRevenueSinceAudit;
+            _roomNightsSinceAudit = Mathf.Max(0, data.roomNightsSinceAudit);
 
             if (data.rooms != null)
             {
