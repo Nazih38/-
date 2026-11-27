@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="description" content="Sunset Bay Hotel — mobile hotel manager prototype">
+<title>Sunset Bay Hotel — Manager</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#141b24; --panel-2:#1b2430; --line:#28323f;
+    --text:#e9eff7; --muted:#93a3b6; --gold:#f2c14e;
+    --green:#4ade80; --amber:#fbbf24; --red:#f87171; --slate:#94a3b8; --blue:#60a5fa;
+    --radius:16px; --tap:48px;
+    --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%, #16202c 0%, var(--bg) 60%) fixed;
+    color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Tahoma,"Noto Kufi Arabic",sans-serif;
+    min-height:100dvh; padding-bottom:calc(112px + env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color:transparent; touch-action:manipulation;
+    user-select:none; -webkit-user-select:none;
+  }
+  body[dir="rtl"]{font-family:"Noto Kufi Arabic",Tahoma,system-ui,-apple-system,"Segoe UI",sans-serif}
+  h1,h2,h3{margin:0;font-weight:700;letter-spacing:.2px}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+  .app{max-width:720px;margin:0 auto;padding:0 12px}
+
+  /* ---------- top bar ---------- */
+  .topbar{position:sticky;top:0;z-index:20;background:rgba(11,15,20,.92);
+    backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
+    padding:10px 0 calc(10px + env(safe-area-inset-top));margin-bottom:14px}
+  .topbar .app{display:flex;flex-direction:column;gap:10px}
+  .brandrow{display:flex;align-items:center;gap:10px}
+  .brand{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+  .brand strong{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brand span{font-size:11px;color:var(--muted)}
+  .grow{flex:1 1 auto;min-width:0}
+  .chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel-2);
+    border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
+  .iconbtn{min-width:44px;min-height:36px;border-radius:12px;background:var(--panel-2);
+    border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;
+    font-size:12px;font-weight:700;color:var(--text);padding:0 10px}
+  .iconbtn:active{transform:scale(.97)}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:7px 8px;min-width:0}
+  .stat b{display:block;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .stat span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .stat.money b{color:var(--gold)}
+  .speedrow{display:flex;align-items:center;gap:6px}
+  .seg{display:flex;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;
+    padding:3px;gap:2px;flex:1 1 auto}
+  .seg button{flex:1 1 0;min-height:34px;border-radius:9px;font-size:12px;font-weight:700;color:var(--muted)}
+  .seg button[aria-pressed="true"]{background:var(--gold);color:#17202b}
+
+  /* ---------- panels ---------- */
+  section{margin:0 0 16px}
+  .sechead{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 8px}
+  .sechead h2{font-size:14px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted)}
+  .sechead small{font-size:11px;color:var(--muted)}
+
+  .rooms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .room{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px;min-height:132px;display:flex;flex-direction:column;gap:6px;
+    transition:border-color .15s, transform .1s, box-shadow .15s}
+  .room:active{transform:scale(.99)}
+  .room[data-selected="true"]{border-color:var(--gold);box-shadow:0 0 0 2px rgba(242,193,78,.22)}
+  .room[data-status="occupied"]{background:linear-gradient(180deg,rgba(96,165,250,.14),transparent 70%),var(--panel)}
+  .room[data-status="dirty"]{background:linear-gradient(180deg,rgba(251,191,36,.14),transparent 70%),var(--panel)}
+  .room[data-status="repair"]{background:linear-gradient(180deg,rgba(248,113,113,.14),transparent 70%),var(--panel)}
+  .room[data-status="vacant"]{background:linear-gradient(180deg,rgba(74,222,128,.10),transparent 70%),var(--panel)}
+  .roomtop{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .roomno{font-size:20px;font-weight:800;letter-spacing:.5px}
+  .pill{font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;
+    padding:4px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+  .pill.vacant{color:#0b2417;background:var(--green)}
+  .pill.occupied{color:#071a2e;background:var(--blue)}
+  .pill.dirty{color:#2a1c02;background:var(--amber)}
+  .pill.repair{color:#2a0b0b;background:var(--red)}
+  .roommeta{font-size:11px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+  .roomguest{font-size:12px;color:var(--text);min-height:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar{height:5px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+  .bar > i{display:block;height:100%;width:0;background:var(--blue);transition:width .2s linear}
+  .roomfoot{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;flex-wrap:wrap}
+  .tiny{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .linkbtn{font-size:11px;font-weight:700;color:var(--blue);padding:6px 8px;border-radius:9px;
+    background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.28);min-height:32px}
+  .linkbtn:disabled{opacity:.35;color:var(--muted);background:transparent;border-color:var(--line)}
+
+  /* ---------- queue ---------- */
+  .queue{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x mandatory}
+  .queue::-webkit-scrollbar{height:0}
+  .guest{flex:0 0 auto;width:210px;scroll-snap-align:start;background:var(--panel);
+    border:1px solid var(--line);border-radius:var(--radius);padding:12px;
+    display:flex;flex-direction:column;gap:6px}
+  .guest[data-selected="true"]{border-color:var(--gold);box-shadow:0 0 0 2px rgba(242,193,78,.22)}
+  .gname{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gmeta{font-size:11px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px}
+  .tag{background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:3px 6px;font-size:10px}
+  .tag.money{color:var(--gold)}
+  .empty{border:1px dashed var(--line);border-radius:var(--radius);padding:18px 12px;
+    text-align:center;color:var(--muted);font-size:12px}
+
+  /* ---------- activity ---------- */
+  details.activity{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:0 12px}
+  details.activity summary{padding:12px 0;font-size:12px;font-weight:700;color:var(--muted);
+    text-transform:uppercase;letter-spacing:.6px;cursor:pointer;list-style:none}
+  details.activity summary::-webkit-details-marker{display:none}
+  .loglist{display:flex;flex-direction:column;gap:6px;padding:0 0 12px;max-height:230px;overflow:auto}
+  .logline{font-size:11px;color:var(--muted);display:flex;gap:8px;line-height:1.45}
+  .logline time{color:#5f7186;font-variant-numeric:tabular-nums;flex:0 0 auto}
+
+  /* ---------- sticky action bar ---------- */
+  .actionbar{position:fixed;inset-inline:0;bottom:0;z-index:25;
+    background:linear-gradient(180deg,rgba(11,15,20,.55),rgba(11,15,20,.98) 40%);
+    border-top:1px solid var(--line);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
+  .actionbar .app{display:flex;flex-direction:column;gap:8px}
+  .sel{font-size:11px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;min-height:16px}
+  .sel b{color:var(--text);font-weight:700}
+  .cta{display:flex;gap:8px}
+  .btn{flex:1 1 auto;min-height:var(--tap);border-radius:14px;font-weight:800;font-size:15px;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px}
+  .btn.primary{background:var(--gold);color:#17202b;box-shadow:var(--shadow)}
+  .btn.primary:disabled{background:#2a3441;color:#6b7c90;box-shadow:none}
+  .btn.ghost{flex:0 0 auto;background:var(--panel-2);border:1px solid var(--line);color:var(--text);
+    font-size:13px;padding:0 14px}
+  .hint{font-size:11px;color:var(--muted);text-align:center;min-height:14px}
+  .hint.bad{color:var(--red)}
+
+  /* ---------- modal ---------- */
+  .modal{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
+    padding:18px;background:rgba(3,6,10,.72);backdrop-filter:blur(6px)}
+  .modal[data-open="true"]{display:flex}
+  .sheet{width:100%;max-width:420px;background:var(--panel);border:1px solid var(--line);
+    border-radius:22px;box-shadow:var(--shadow);padding:18px;display:flex;flex-direction:column;gap:12px;
+    max-height:92dvh;overflow:auto}
+  .sheet h2{font-size:18px}
+  .sheet .sub{font-size:12px;color:var(--muted);line-height:1.5}
+  .rows{display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;justify-content:space-between;gap:10px;font-size:13px;
+    padding:9px 11px;background:var(--panel-2);border:1px solid var(--line);border-radius:11px}
+  .row span{color:var(--muted)}
+  .row b{font-variant-numeric:tabular-nums}
+  .row b.money{color:var(--gold)}
+
+  /* ---------- toast ---------- */
+  .toast{position:fixed;left:50%;transform:translateX(-50%) translateY(14px);
+    bottom:calc(126px + env(safe-area-inset-bottom));z-index:60;
+    background:#0f1620;border:1px solid var(--line);color:var(--text);
+    padding:10px 14px;border-radius:12px;font-size:12px;box-shadow:var(--shadow);
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;max-width:88vw;text-align:center}
+  .toast[data-show="true"]{opacity:1;transform:translateX(-50%) translateY(0)}
+  .toast.bad{border-color:rgba(248,113,113,.5)}
+  .toast.good{border-color:rgba(74,222,128,.45)}
+
+  @media (max-width:430px){
+    .stats{grid-template-columns:repeat(2,1fr);gap:6px}
+    .stat b{font-size:16px}
+  }
+  @media (max-width:360px){
+    .rooms{grid-template-columns:1fr}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="app">
+    <div class="brandrow">
+      <div class="brand grow">
+        <strong>Sunset Bay Hotel</strong>
+        <span id="brandSub">Front desk prototype</span>
+      </div>
+      <button class="iconbtn" id="langBtn" type="button" aria-label="Switch language">EN</button>
+      <button class="iconbtn" id="newBtn" type="button" aria-label="New game">↺</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b id="statDay">Day 1</b><span id="lblDay">Day</span></div>
+      <div class="stat"><b id="statClock">08:00</b><span id="lblClock">Time</span></div>
+      <div class="stat money"><b id="statMoney">$2,500.00</b><span id="lblMoney">Balance</span></div>
+      <div class="stat"><b id="statRooms">0/4</b><span id="lblRooms">Rooms</span></div>
+    </div>
+
+    <div class="speedrow">
+      <div class="seg" id="speedSeg" role="group" aria-label="Game speed"></div>
+      <span class="chip" id="queueChip">0</span>
+    </div>
+  </div>
+</div>
+
+<main class="app">
+  <section>
+    <div class="sechead">
+      <h2 id="roomsTitle">Rooms</h2>
+      <small id="roomsSub"></small>
+    </div>
+    <div class="rooms" id="roomsGrid"></div>
+  </section>
+
+  <section>
+    <div class="sechead">
+      <h2 id="queueTitle">Waiting guests</h2>
+      <small id="queueSub"></small>
+    </div>
+    <div class="queue" id="queueList"></div>
+  </section>
+
+  <section>
+    <details class="activity">
+      <summary id="activityTitle">Activity</summary>
+      <div class="loglist" id="logList"></div>
+    </details>
+  </section>
+</main>
+
+<div class="actionbar">
+  <div class="app">
+    <div class="sel" id="selection"></div>
+    <div class="cta">
+      <button class="btn ghost" id="clearBtn" type="button" aria-label="Clear selection">✕</button>
+      <button class="btn primary" id="checkInBtn" type="button" disabled>Check in</button>
+    </div>
+    <div class="hint" id="hint"></div>
+  </div>
+</div>
+
+<div class="modal" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="auditTitle">
+  <div class="sheet">
+    <h2 id="auditTitle">Night audit</h2>
+    <p class="sub" id="auditSub"></p>
+    <div class="rows" id="auditRows"></div>
+    <button class="btn primary" id="auditOk" type="button">Start new day</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+/* =============================================================================
+   Sunset Bay Hotel — mobile web prototype.
+   Single file, no dependencies. Mirrors the Unity MVP rules:
+   prepaid stays, party/budget validation, 11:00 checkout, 25s cleaning,
+   paid repairs, 03:00 night audit, cents-based money, EN/AR + RTL, autosave.
+   ========================================================================== */
+
+const SAVE_KEY = "sunsetBay.hotel.prototype.v1";
+const MS_PER_MINUTE = 1200;       // 1 game minute per 1.2s at 1x
+const CLEAN_MS = 20000;           // housekeeping job
+const REPAIR_MS = 30000;          // maintenance call-out
+const SPAWN_MS = 12000;           // guest arrival cadence
+const PATIENCE_MS = 60000;        // how long a guest waits at the desk
+const MAINTENANCE_CENTS = 15000;  // $150.00 call-out
+const START_BALANCE_CENTS = 250000;
+const MAX_IN_HOUSE = 8;
+const MAX_ACTIVE = 6;
+const SPEEDS = [1, 2, 3, 0];   // 1x, 2x, 3x, Pause
+
+const ROOM_TEMPLATE = [
+  { number: "101", type: "single", capacity: 1, rateCents: 8900 },
+  { number: "102", type: "double", capacity: 2, rateCents: 13500 },
+  { number: "201", type: "double", capacity: 2, rateCents: 14900 },
+  { number: "202", type: "suite",  capacity: 4, rateCents: 24900 }
+];
+
+const NAMES = [
+  ["Layla", "ليلى"], ["Omar", "عمر"], ["Sara", "سارة"], ["Yousef", "يوسف"],
+  ["Nora", "نورة"], ["Khalid", "خالد"], ["Maya", "مايا"], ["Tariq", "طارق"]
+];
+const SURNAMES = [
+  ["Hassan", "حسن"], ["Mansour", "منصور"], ["Sultan", "سلطان"], ["Rahman", "رحمن"],
+  ["Farouk", "فاروق"], ["Nasser", "ناصر"], ["Haddad", "حداد"], ["Karim", "كريم"]
+];
+
+/* ---------------------------------------------------------------- i18n ---- */
+const STRINGS = {
+  en: {
+    appTitle: "Sunset Bay Hotel",
+    brandSub: "Front desk prototype",
+    day: "Day", time: "Time", balance: "Balance", rooms: "Rooms",
+    roomsTitle: "Rooms", queueTitle: "Waiting guests", activity: "Activity",
+    vacant: "Vacant", occupied: "Occupied", dirty: "Needs Cleaning", repair: "Out of Order",
+    single: "Single", double: "Double", suite: "Suite",
+    perNight: "{0}/night", sleeps: "sleeps {0}",
+    guestStaying: "{0} · {1}",
+    cleaning: "Cleaning {0}s", repairing: "Repairing {0}s",
+    requestRepair: "Repair {0}",
+    guestLine: "party {0} · {1}",
+    budget: "budget {0}",
+    queueEmpty: "No guests waiting. Someone will arrive shortly.",
+    queueCount: "{0} waiting",
+    selectionNone: "Tap a waiting guest, then a vacant room.",
+    selectionGuest: "Guest: <b>{0}</b>",
+    selectionRoom: "Room: <b>{0}</b>",
+    selectionTotal: "Total <b>{0}</b>",
+    checkIn: "Check in",
+    checkedIn: "{0} checked into room {1} for {2}.",
+    failNoGuest: "Select a waiting guest first.",
+    failNoRoom: "Select a vacant room first.",
+    failRoomBusy: "That room is not available.",
+    failParty: "Room {0} sleeps {1}; this party is {2}.",
+    failBudget: "The guest budget does not cover {0}.",
+    failGuestGone: "That guest is no longer waiting.",
+    repairQueued: "Repair started in room {0} ({1}).",
+    repairUnaffordable: "Not enough cash for the {0} call-out.",
+    repairDone: "Room {0} is back in service.",
+    cleanQueued: "Room {0} needs housekeeping.",
+    cleanDone: "Room {0} is clean and available.",
+    auditTitle: "Night audit · Day {0}",
+    auditSub: "The clock is paused. Review the numbers, then start the new day.",
+    auditOccupancy: "Occupancy",
+    auditRoomNights: "Room nights sold",
+    auditRevenue: "Daily revenue",
+    auditMaintenance: "Maintenance costs",
+    auditNet: "Net profit",
+    auditGuests: "Guests in house",
+    auditOk: "Approve & start next day",
+    checkoutNotice: "{0} checked out of room {1}.",
+    guestLeft: "{0} left without a room.",
+    guestArrived: "{0} arrived and is waiting.",
+    toastSaved: "Progress saved.",
+    resetConfirm: "Reset the game? All progress will be erased.",
+    toastReset: "Game reset.",
+    reset: "Reset",
+    cleanNow: "Clean now",
+    quickCleanDone: "Room {0} was cleaned instantly.",
+    failNoClean: "Room {0} does not need cleaning.",
+    speedPaused: "Pause",
+    langButton: "ع",
+    guestCount: "{0}/{1} in house"
+  },
+  ar: {
+    appTitle: "فندق سانسيت باي",
+    brandSub: "نموذج مكتب الاستقبال",
+    day: "اليوم", time: "الوقت", balance: "الرصيد", rooms: "الغرف",
+    roomsTitle: "الغرف", queueTitle: "الضيوف في الانتظار", activity: "سجل الأحداث",
+    vacant: "شاغرة", occupied: "مشغولة", dirty: "تحتاج تنظيف", repair: "خارج الخدمة",
+    single: "فردية", double: "مزدوجة", suite: "جناح",
+    perNight: "{0} لليلة", sleeps: "تتسع لـ {0}",
+    guestStaying: "{0} · {1}",
+    cleaning: "تنظيف {0} ثانية", repairing: "صيانة {0} ثانية",
+    requestRepair: "صيانة {0}",
+    guestLine: "عدد الضيوف {0} · {1}",
+    budget: "الميزانية {0}",
+    queueEmpty: "لا يوجد ضيوف في الانتظار حاليًا.",
+    queueCount: "في الانتظار: {0}",
+    selectionNone: "اختر ضيفًا من الانتظار ثم غرفة شاغرة.",
+    selectionGuest: "الضيف: <b>{0}</b>",
+    selectionRoom: "الغرفة: <b>{0}</b>",
+    selectionTotal: "الإجمالي <b>{0}</b>",
+    checkIn: "تسجيل الوصول",
+    checkedIn: "تم تسجيل {0} في الغرفة {1} لمدة {2}.",
+    failNoGuest: "اختر ضيفًا في الانتظار أولًا.",
+    failNoRoom: "اختر غرفة شاغرة أولًا.",
+    failRoomBusy: "هذه الغرفة غير متاحة.",
+    failParty: "الغرفة {0} تتسع لـ {1} والعدد الحالي {2}.",
+    failBudget: "ميزانية الضيف لا تغطي {0}.",
+    failGuestGone: "هذا الضيف لم يعد في الانتظار.",
+    repairQueued: "بدأت الصيانة في الغرفة {0} ({1}).",
+    repairUnaffordable: "لا يوجد مال كافٍ لرسوم الصيانة {0}.",
+    repairDone: "عادت الغرفة {0} إلى الخدمة.",
+    cleanQueued: "الغرفة {0} بحاجة إلى تنظيف.",
+    cleanDone: "الغرفة {0} نظيفة ومتاحة.",
+    auditTitle: "التدقيق الليلي · اليوم {0}",
+    auditSub: "ساعة الفندق متوقفة. راجع الأرقام ثم ابدأ اليوم الجديد.",
+    auditOccupancy: "نسبة الإشغال",
+    auditRoomNights: "الليالي المباعة",
+    auditRevenue: "إيراد اليوم",
+    auditMaintenance: "تكاليف الصيانة",
+    auditNet: "صافي الربح",
+    auditGuests: "الضيوف في الفندق",
+    auditOk: "اعتماد وبدء اليوم التالي",
+    checkoutNotice: "غادر {0} الغرفة {1}.",
+    guestLeft: "غادر {0} دون الحصول على غرفة.",
+    guestArrived: "وصل {0} وينتظر في الاستقبال.",
+    toastSaved: "تم حفظ التقدم.",
+    resetConfirm: "إعادة ضبط اللعبة؟ سيُحذف كل التقدم.",
+    toastReset: "تمت إعادة الضبط.",
+    reset: "تصفير",
+    cleanNow: "تنظيف فوري",
+    quickCleanDone: "تم تنظيف الغرفة {0} فورًا.",
+    failNoClean: "الغرفة {0} لا تحتاج إلى تنظيف.",
+    speedPaused: "إيقاف",
+    langButton: "EN",
+    guestCount: "{0}/{1} في الفندق"
+  }
+};
+
+const lang = () => (state && state.lang === "ar" ? "ar" : "en");
+function t(key, ...args) {
+  const table = STRINGS[lang()] || STRINGS.en;
+  let text = table[key] != null ? table[key] : STRINGS.en[key];
+  if (text == null) return key;
+  args.forEach((value, index) => { text = text.split("{" + index + "}").join(String(value)); });
+  return text;
+}
+function money(cents) {
+  const value = (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // U+2066/U+2069 isolate the amount so "$150.00" keeps its order inside Arabic (RTL) text.
+  return "\u2066$" + value + "\u2069";
+}
+/* "1 night" / "2 nights" / Arabic dual and plural forms, instead of "{n} nights". */
+function nightsPhrase(nights) {
+  if (lang() === "ar") {
+    if (nights === 1) return "ليلة واحدة";
+    if (nights === 2) return "ليلتان";
+    return nights + " ليالٍ";
+  }
+  return nights + (nights === 1 ? " night" : " nights");
+}
+
+function clock(day, hour, minute) {
+  return String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+}
+
+/* --------------------------------------------------------------- state ---- */
+function freshRooms() {
+  return ROOM_TEMPLATE.map((room, index) => ({
+    id: room.number,
+    number: room.number,
+    type: room.type,
+    capacity: room.capacity,
+    rateCents: room.rateCents,
+    status: "vacant",
+    guestId: null,
+    taskLeftMs: 0,
+    taskTotalMs: 0,
+    slot: index
+  }));
+}
+
+function createState() {
+  return {
+    version: 1,
+    day: 1, hour: 8, minute: 0,
+    speed: 1,
+    lastSpeed: 1,
+    lang: "en",
+    balanceCents: START_BALANCE_CENTS,
+    rooms: freshRooms(),
+    guests: [],
+    audit: { roomNights: 0, revenueCents: 0, maintenanceCents: 0 },
+    auditOpen: false,
+    auditReport: null,
+    log: [],
+    spawnInMs: 4000,
+    minuteCarryMs: 0,
+    nextGuestId: 1
+  };
+}
+
+let state = createState();
+let selected = { guestId: null, roomId: null };
+let lastFrame = 0;
+let saveTimer = 0;
+let lastSignature = "";
+let pointerActive = false;
+
+/* --------------------------------------------------------------- model ---- */
+const Model = {
+  waiting() { return state.guests.filter(g => g.state === "waiting"); },
+  staying() { return state.guests.filter(g => g.state === "staying"); },
+  guest(id) { return state.guests.find(g => g.id === id) || null; },
+  room(id) { return state.rooms.find(r => r.id === id) || null; },
+  occupied() { return state.rooms.filter(r => r.status === "occupied").length; },
+  vacant() { return state.rooms.filter(r => r.status === "vacant").length; },
+  activeGuests() { return state.guests.filter(g => g.state !== "out").length; },
+  averageRate() {
+    return Math.round(state.rooms.reduce((sum, r) => sum + r.rateCents, 0) / state.rooms.length);
+  },
+  canSpawn() {
+    return Model.vacant() > 0 && Model.staying().length < MAX_IN_HOUSE && Model.activeGuests() < MAX_ACTIVE;
+  },
+
+  pushLog(text) {
+    state.log.unshift({ t: "D" + state.day + " " + clock(state.day, state.hour, state.minute), text: text });
+    if (state.log.length > 40) state.log.length = 40;
+  },
+
+  spawnGuest() {
+    const nights = 1 + Math.floor(Math.random() * 3);
+    const party = 1 + Math.floor(Math.random() * 3);
+    const factor = 1.05 + Math.random() * 0.55;
+    const budgetCents = Math.round(Model.averageRate() * nights * factor);
+    const first = NAMES[Math.floor(Math.random() * NAMES.length)];
+    const last = SURNAMES[Math.floor(Math.random() * SURNAMES.length)];
+    const guest = {
+      id: "g" + state.nextGuestId++,
+      nameEn: first[0] + " " + last[0],
+      nameAr: first[1] + " " + last[1],
+      party: party,
+      nights: nights,
+      budgetCents: budgetCents,
+      state: "waiting",
+      roomId: null,
+      arrivalDay: state.day,
+      departureDay: state.day + nights,
+      patienceLeftMs: PATIENCE_MS,
+      patienceTotalMs: PATIENCE_MS
+    };
+
+    state.guests.push(guest);
+    Model.pushLog(t("guestArrived", Model.name(guest)));
+  },
+
+  name(guest) {
+    return lang() === "ar" ? guest.nameAr : guest.nameEn;
+  },
+
+  /* Returns { ok: true } or { ok: false, reason: key, args: [] } */
+  validate(guestId, roomId) {
+    const guest = Model.guest(guestId);
+    const room = Model.room(roomId);
+
+    if (!guest) return { ok: false, reason: "failNoGuest", args: [] };
+    if (!room) return { ok: false, reason: "failNoRoom", args: [] };
+    if (guest.state !== "waiting") return { ok: false, reason: "failGuestGone", args: [] };
+    if (room.status !== "vacant") return { ok: false, reason: "failRoomBusy", args: [] };
+    if (room.capacity < guest.party) {
+      return { ok: false, reason: "failParty", args: [room.number, room.capacity, guest.party] };
+    }
+
+    const total = room.rateCents * guest.nights;
+    if (guest.budgetCents < total) return { ok: false, reason: "failBudget", args: [money(total)] };
+
+    return { ok: true, total: total };
+  },
+
+  checkIn(guestId, roomId) {
+    const check = Model.validate(guestId, roomId);
+    if (!check.ok) return check;
+
+    const guest = Model.guest(guestId);
+    const room = Model.room(roomId);
+
+    room.status = "occupied";
+    room.guestId = guest.id;
+    guest.state = "staying";
+    guest.roomId = room.id;
+    guest.departureDay = state.day + guest.nights;
+
+    state.balanceCents += check.total;
+    state.audit.revenueCents += check.total;
+    state.audit.roomNights += guest.nights;
+
+    Model.pushLog(t("checkedIn", Model.name(guest), room.number, nightsPhrase(guest.nights)));
+    return { ok: true, total: check.total };
+  },
+
+  checkoutDue() {
+    for (const room of state.rooms) {
+      if (room.status !== "occupied" || !room.guestId) continue;
+
+      const guest = Model.guest(room.guestId);
+      if (!guest) {
+        room.status = "dirty";
+        room.guestId = null;
+        room.taskLeftMs = CLEAN_MS;
+        room.taskTotalMs = CLEAN_MS;
+        continue;
+      }
+
+      if (state.day >= guest.departureDay) {
+        guest.state = "out";
+        room.guestId = null;
+        room.status = "dirty";
+        room.taskLeftMs = CLEAN_MS;
+        room.taskTotalMs = CLEAN_MS;
+        Model.pushLog(t("checkoutNotice", Model.name(guest), room.number));
+        Model.pushLog(t("cleanQueued", room.number));
+      }
+    }
+
+    state.guests = state.guests.filter(g => g.state !== "out");
+  },
+
+  requestRepair(roomId) {
+    const room = Model.room(roomId);
+    if (!room) return { ok: false, reason: "failNoRoom", args: [] };
+    if (room.status !== "vacant" && room.status !== "dirty") {
+      return { ok: false, reason: "failRoomBusy", args: [] };
+    }
+
+    if (state.balanceCents < MAINTENANCE_CENTS) {
+      return { ok: false, reason: "repairUnaffordable", args: [money(MAINTENANCE_CENTS)] };
+    }
+
+    state.balanceCents -= MAINTENANCE_CENTS;
+    state.audit.maintenanceCents += MAINTENANCE_CENTS;
+    room.status = "repair";
+    room.guestId = null;
+    room.taskLeftMs = REPAIR_MS;
+    room.taskTotalMs = REPAIR_MS;
+
+    Model.pushLog(t("repairQueued", room.number, money(MAINTENANCE_CENTS)));
+    return { ok: true };
+  },
+
+  /* Dirty room cleaned instantly (the player's "clean faster" action). */
+  quickClean(roomId) {
+    const room = Model.room(roomId);
+    if (!room) return { ok: false, reason: "failNoRoom", args: [] };
+    if (room.status !== "dirty") return { ok: false, reason: "failNoClean", args: [room.number] };
+
+    room.status = "vacant";
+    room.guestId = null;
+    room.taskLeftMs = 0;
+    room.taskTotalMs = 0;
+
+    Model.pushLog(t("quickCleanDone", room.number));
+    return { ok: true };
+  },
+
+  runAudit() {
+    const occupied = Model.occupied();
+    const total = state.rooms.length;
+    const revenueCents = state.audit.revenueCents;
+    const maintenanceCents = state.audit.maintenanceCents;
+
+    const report = {
+      day: state.day,
+      occupied: occupied,
+      total: total,
+      occupancyPct: total ? Math.round((occupied / total) * 100) : 0,
+      guestsInHouse: Model.staying().length,
+      roomNights: state.audit.roomNights,
+      revenueCents: revenueCents,
+      maintenanceCents: maintenanceCents,
+      netCents: revenueCents - maintenanceCents
+    };
+
+    state.audit.roomNights = 0;
+    state.audit.revenueCents = 0;
+    state.audit.maintenanceCents = 0;
+    state.auditReport = report;
+    state.auditOpen = true;
+    state.lastSpeed = state.speed === 0 ? 1 : state.speed;
+    state.speed = 0;
+
+    return report;
+  },
+
+  /* Advances tasks + clock. dtMs is real elapsed time. */
+  tick(dtMs) {
+    // Housekeeping / maintenance run on real time, like the Unity ticker.
+    for (const room of state.rooms) {
+      if (room.taskLeftMs <= 0) continue;
+
+      room.taskLeftMs = Math.max(0, room.taskLeftMs - dtMs);
+
+      if (room.taskLeftMs === 0) {
+        if (room.status === "dirty") Model.pushLog(t("cleanDone", room.number));
+        if (room.status === "repair") Model.pushLog(t("repairDone", room.number));
+        room.status = "vacant";
+        room.taskTotalMs = 0;
+      }
+    }
+
+    // Waiting guests lose patience while the game is running.
+    if (!state.auditOpen && state.speed > 0) {
+      for (const guest of Model.waiting()) {
+        guest.patienceLeftMs = Math.max(0, guest.patienceLeftMs - dtMs);
+        if (guest.patienceLeftMs === 0) {
+          guest.state = "out";
+          Model.pushLog(t("guestLeft", Model.name(guest)));
+        }
+      }
+
+      state.guests = state.guests.filter(g => g.state !== "out");
+
+      if (selected.guestId) {
+        const picked = Model.guest(selected.guestId);
+        if (!picked || picked.state !== "waiting") selected.guestId = null;
+      }
+
+      // Guest arrivals.
+      state.spawnInMs -= dtMs;
+      if (state.spawnInMs <= 0) {
+        if (Model.canSpawn()) Model.spawnGuest();
+        state.spawnInMs = SPAWN_MS;
+      }
+    }
+
+    if (state.auditOpen || state.speed === 0) return;
+
+    // Clock: MS_PER_MINUTE per game minute, scaled by speed.
+    state.minuteCarryMs += dtMs * state.speed;
+
+    let guard = 0;
+    while (state.minuteCarryMs >= MS_PER_MINUTE && guard < 240) {
+      state.minuteCarryMs -= MS_PER_MINUTE;
+      state.minute += 1;
+      guard += 1;
+
+      if (state.minute >= 60) {
+        state.minute = 0;
+        state.hour += 1;
+
+        // The business day rolls over when the 03:00 audit is approved, not at midnight.
+        if (state.hour >= 24) state.hour = 0;
+
+        if (state.hour === 11) Model.checkoutDue();
+        if (state.hour === 3) Model.runAudit();
+        if (state.auditOpen) break;
+      }
+    }
+  }
+};
+
+/* ------------------------------------------------------------ persistence - */
+function save() {
+  try {
+    const payload = JSON.stringify({
+      version: state.version,
+      day: state.day, hour: state.hour, minute: state.minute,
+      speed: state.speed === 0 ? state.lastSpeed : state.speed,
+      lang: state.lang,
+      balanceCents: state.balanceCents,
+      rooms: state.rooms,
+      guests: state.guests,
+      audit: state.audit,
+      auditOpen: state.auditOpen,
+      auditReport: state.auditReport,
+      log: state.log,
+      spawnInMs: state.spawnInMs,
+      minuteCarryMs: state.minuteCarryMs,
+      nextGuestId: state.nextGuestId
+    });
+    localStorage.setItem(SAVE_KEY, payload);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function load() {
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch (error) { return false; }
+  if (!raw) return false;
+
+  try {
+    const data = JSON.parse(raw);
+    if (!data || data.version !== 1 || !Array.isArray(data.rooms) || data.rooms.length !== 4) return false;
+
+    state = Object.assign(createState(), data);
+    state.audit = Object.assign({ roomNights: 0, revenueCents: 0, maintenanceCents: 0 }, state.audit || {});
+    state.speed = data.speed == null ? 1 : data.speed;
+    state.lastSpeed = state.speed === 0 ? 1 : state.speed;
+    if (!STRINGS[state.lang]) state.lang = "en";
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------- UI ---- */
+const $ = id => document.getElementById(id);
+
+const el = {
+  roomsGrid: $("roomsGrid"), queueList: $("queueList"), logList: $("logList"),
+  statDay: $("statDay"), statClock: $("statClock"), statMoney: $("statMoney"), statRooms: $("statRooms"),
+  lblDay: $("lblDay"), lblClock: $("lblClock"), lblMoney: $("lblMoney"), lblRooms: $("lblRooms"),
+  roomsTitle: $("roomsTitle"), roomsSub: $("roomsSub"),
+  queueTitle: $("queueTitle"), queueSub: $("queueSub"), queueChip: $("queueChip"),
+  activityTitle: $("activityTitle"),
+  selection: $("selection"), checkInBtn: $("checkInBtn"), clearBtn: $("clearBtn"), hint: $("hint"),
+  speedSeg: $("speedSeg"), langBtn: $("langBtn"), newBtn: $("newBtn"), brandSub: $("brandSub"),
+  auditModal: $("auditModal"), auditTitle: $("auditTitle"), auditSub: $("auditSub"),
+  auditRows: $("auditRows"), auditOk: $("auditOk"),
+  toast: $("toast")
+};
+
+let toastTimer = 0;
+function toast(message, kind) {
+  el.toast.textContent = message;
+  el.toast.className = "toast " + (kind || "");
+  el.toast.dataset.show = "true";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.toast.dataset.show = "false"; }, 2600);
+}
+
+function statusLabel(status) {
+  return t(status);
+}
+
+function roomCard(room) {
+  const selectedAttr = selected.roomId === room.id ? "true" : "false";
+  const guest = room.guestId ? Model.guest(room.guestId) : null;
+  const canRepair = (room.status === "vacant" || room.status === "dirty");
+
+  const cleanBtn = room.status === "dirty"
+    ? '<button class="linkbtn" type="button" data-action="quickclean" data-room="' + room.id + '">' +
+      t("cleanNow") + "</button>"
+    : "";
+  const repairBtn = canRepair
+    ? '<button class="linkbtn" type="button" data-action="repair" data-room="' + room.id + '">' +
+      t("requestRepair", money(MAINTENANCE_CENTS)) + "</button>"
+    : "";
+
+  let foot = "";
+  if (room.taskTotalMs > 0) {
+    const total = room.taskTotalMs;
+    const left = room.taskLeftMs;
+    const percent = Math.round(((total - left) / total) * 100);
+    const label = room.status === "repair"
+      ? t("repairing", Math.ceil(left / 1000))
+      : t("cleaning", Math.ceil(left / 1000));
+    foot = '<div class="bar" style="flex:1 1 auto"><i style="width:' + percent + '%"></i></div>' +
+           '<span class="tiny">' + label + "</span>" + cleanBtn;
+  } else {
+    foot = cleanBtn + repairBtn;
+  }
+
+  return '' +
+    '<article class="room" data-status="' + room.status + '" data-selected="' + selectedAttr + '"' +
+    ' data-action="pick-room" data-room="' + room.id + '" role="button" tabindex="0"' +
+    ' aria-label="' + t("rooms") + " " + room.number + '">' +
+      '<div class="roomtop">' +
+        '<span class="roomno">' + room.number + "</span>" +
+        '<span class="pill ' + room.status + '">' + statusLabel(room.status) + "</span>" +
+      "</div>" +
+      '<div class="roommeta">' +
+        "<span>" + t(room.type) + "</span>" +
+        "<span>" + t("sleeps", room.capacity) + "</span>" +
+        "<span>" + t("perNight", money(room.rateCents)) + "</span>" +
+      "</div>" +
+      '<div class="roomguest">' + (guest ? t("guestStaying", Model.name(guest), nightsPhrase(guest.nights)) : "&nbsp;") + "</div>" +
+      '<div class="roomfoot">' + foot + "</div>" +
+    "</article>";
+}
+
+function guestCard(guest) {
+  const selectedAttr = selected.guestId === guest.id ? "true" : "false";
+  const patience = Math.max(0, Math.min(100, Math.round((guest.patienceLeftMs / guest.patienceTotalMs) * 100)));
+
+  return '' +
+    '<article class="guest" data-selected="' + selectedAttr + '" data-action="pick-guest"' +
+    ' data-guest="' + guest.id + '" role="button" tabindex="0" aria-label="' + Model.name(guest) + '">' +
+      '<div class="gname">' + Model.name(guest) + "</div>" +
+      '<div class="gmeta">' +
+        "<span>" + t("guestLine", guest.party, nightsPhrase(guest.nights)) + "</span>" +
+        '<span class="tag money">' + t("budget", money(guest.budgetCents)) + "</span>" +
+      "</div>" +
+      '<div class="bar" aria-hidden="true"><i style="width:' + patience + '%;background:' +
+        (patience > 45 ? "var(--green)" : patience > 20 ? "var(--amber)" : "var(--red)") + '"></i></div>' +
+    "</article>";
+}
+
+function render() {
+  document.documentElement.lang = state.lang;
+  document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
+  document.body.dir = document.documentElement.dir;
+  el.langBtn.textContent = t("langButton");
+  el.brandSub.textContent = t("brandSub");
+  el.newBtn.textContent = t("reset");
+  el.newBtn.setAttribute("aria-label", t("reset"));
+
+  el.statDay.textContent = t("day") + " " + state.day;
+  el.statClock.textContent = clock(state.day, state.hour, state.minute);
+  el.statMoney.textContent = money(state.balanceCents);
+  el.statRooms.textContent = Model.occupied() + "/" + state.rooms.length;
+
+  el.lblDay.textContent = t("day");
+  el.lblClock.textContent = t("time");
+  el.lblMoney.textContent = t("balance");
+  el.lblRooms.textContent = t("rooms");
+
+  el.roomsTitle.textContent = t("roomsTitle");
+  el.roomsSub.textContent = t("guestCount", Model.staying().length, MAX_IN_HOUSE);
+  el.queueTitle.textContent = t("queueTitle");
+  el.queueSub.textContent = t("queueCount", Model.waiting().length);
+  el.queueChip.textContent = "👥 " + Model.waiting().length;
+  el.activityTitle.textContent = t("activity");
+
+  el.roomsGrid.innerHTML = state.rooms.map(roomCard).join("");
+
+  const waiting = Model.waiting();
+  el.queueList.innerHTML = waiting.length
+    ? waiting.map(guestCard).join("")
+    : '<div class="empty" style="flex:1 1 auto">' + t("queueEmpty") + "</div>";
+
+  el.logList.innerHTML = state.log.length
+    ? state.log.map(entry => '<div class="logline"><time>' + entry.t + "</time><span>" + entry.text + "</span></div>").join("")
+    : '<div class="logline"><span>&nbsp;</span></div>';
+
+  renderSpeed();
+  renderSelection();
+  renderAudit();
+
+  lastSignature = signature();
+}
+
+/* Cheap change detector: the DOM is only rebuilt when something visible changed, so a
+   finger that is mid-tap never has the element it pressed replaced underneath it. */
+function signature() {
+  return [
+    state.day, state.hour, state.minute, state.balanceCents, state.lang, state.speed,
+    state.auditOpen ? 1 : 0, selected.guestId || "", selected.roomId || "",
+    state.rooms.map(r => r.id + r.status + (r.guestId || "") + Math.ceil(r.taskLeftMs / 1000)).join(","),
+    state.guests.map(g => g.id + g.state + Math.ceil(g.patienceLeftMs / 1000)).join(","),
+    state.log.length
+  ].join("|");
+}
+
+function renderIfNeeded() {
+  if (pointerActive) return;
+  if (signature() === lastSignature) return;
+  render();
+}
+
+function renderSpeed() {
+  el.speedSeg.innerHTML = SPEEDS.map(speed =>
+    '<button type="button" data-action="speed" data-speed="' + speed + '" aria-pressed="' +
+    (state.speed === speed ? "true" : "false") + '">' +
+    (speed === 0 ? t("speedPaused") : speed + "×") + "</button>").join("");
+}
+
+function renderSelection() {
+  const guest = selected.guestId ? Model.guest(selected.guestId) : null;
+  const room = selected.roomId ? Model.room(selected.roomId) : null;
+  const parts = [];
+
+  if (guest) parts.push(t("selectionGuest", Model.name(guest)));
+  if (room) parts.push(t("selectionRoom", room.number));
+
+  if (guest && room && room.status === "vacant") {
+    parts.push(t("selectionTotal", money(room.rateCents * guest.nights)));
+  }
+
+  el.selection.innerHTML = parts.length ? parts.join(" · ") : t("selectionNone");
+
+  const check = guest && room ? Model.validate(guest.id, room.id) : null;
+  el.checkInBtn.disabled = !(check && check.ok);
+  el.checkInBtn.textContent = t("checkIn") + (check && check.ok ? " · " + money(check.total) : "");
+
+  // Explain a blocked combination instead of leaving a dead, silent button.
+  if (check && !check.ok) {
+    setHint(t(check.reason, ...(check.args || [])), true);
+  } else if (el.hint.classList.contains("bad")) {
+    setHint("");
+  }
+}
+
+function renderAudit() {
+  const open = state.auditOpen && state.auditReport;
+  el.auditModal.dataset.open = open ? "true" : "false";
+  if (!open) return;
+
+  const report = state.auditReport;
+  const revenue = report.revenueCents || 0;
+  const maintenance = report.maintenanceCents || 0;
+  const net = report.netCents == null ? revenue - maintenance : report.netCents;
+  const pct = report.occupancyPct == null ? Math.round((report.occupied / report.total) * 100) : report.occupancyPct;
+
+  el.auditTitle.textContent = t("auditTitle", report.day);
+  el.auditSub.textContent = t("auditSub");
+  el.auditRows.innerHTML = [
+    [t("auditOccupancy"), pct + "% · " + report.occupied + "/" + report.total],
+    [t("auditRoomNights"), String(report.roomNights || 0)],
+    [t("auditRevenue"), money(revenue)],
+    [t("auditMaintenance"), money(maintenance)],
+    [t("auditNet"), money(net), net < 0 ? "var(--red)" : "var(--green)"],
+    [t("auditGuests"), String(report.guestsInHouse)]
+  ].map(row => '<div class="row"><span>' + row[0] + "</span><b" +
+    (row[2] ? ' style="color:' + row[2] + '"' : "") + ">" + row[1] + "</b></div>").join("");
+  el.auditOk.textContent = t("auditOk");
+}
+
+function setHint(text, bad) {
+  el.hint.textContent = text || "";
+  el.hint.className = "hint" + (bad ? " bad" : "");
+}
+
+/* -------------------------------------------------------------- actions ---- */
+function pickGuest(id) {
+  selected.guestId = selected.guestId === id ? null : id;
+  setHint("");
+  render();
+}
+
+function pickRoom(id) {
+  selected.roomId = selected.roomId === id ? null : id;
+  setHint("");
+  render();
+}
+
+function doCheckIn() {
+  const guestId = selected.guestId;
+  const roomId = selected.roomId;
+
+  if (!guestId) { setHint(t("failNoGuest"), true); return; }
+  if (!roomId) { setHint(t("failNoRoom"), true); return; }
+
+  const guestBefore = Model.guest(guestId);
+  const guestName = guestBefore ? Model.name(guestBefore) : "";
+  const nights = guestBefore ? guestBefore.nights : 0;
+
+  const result = Model.checkIn(guestId, roomId);
+
+  if (!result.ok) {
+    const message = t(result.reason, ...(result.args || []));
+    setHint(message, true);
+    toast(message, "bad");
+    render();
+    return;
+  }
+
+  setHint("");
+  toast(t("checkedIn", guestName, roomId, nightsPhrase(nights)), "good");
+  selected = { guestId: null, roomId: null };
+  save();
+  render();
+}
+
+function doRepair(roomId) {
+  const result = Model.requestRepair(roomId);
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  toast(t("repairQueued", roomId, money(MAINTENANCE_CENTS)), "good");
+  render();
+}
+
+function doQuickClean(roomId) {
+  const result = Model.quickClean(roomId);
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  toast(t("quickCleanDone", roomId), "good");
+  render();
+}
+
+function setSpeed(speed) {
+  if (state.auditOpen) return;
+  state.speed = speed;
+  if (speed > 0) state.lastSpeed = speed;
+  render();
+}
+
+function toggleLanguage() {
+  state.lang = state.lang === "ar" ? "en" : "ar";
+  save();
+  render();
+}
+
+function dismissAudit() {
+  state.auditOpen = false;
+  state.auditReport = null;
+  state.speed = state.lastSpeed || 1;
+  // 03:00 is the day boundary: approving the audit starts the next day at 08:00.
+  state.day += 1;
+  state.hour = 8;
+  state.minute = 0;
+  state.minuteCarryMs = 0;
+  save();
+  render();
+}
+
+function newGame() {
+  if (!window.confirm(t("resetConfirm"))) return;
+  try { localStorage.removeItem(SAVE_KEY); } catch (error) { /* storage can be blocked */ }
+  state = createState();
+  selected = { guestId: null, roomId: null };
+  setHint("");
+  save();
+  render();
+  toast(t("toastReset"), "good");
+}
+
+/* ---------------------------------------------------------------- wiring --- */
+document.addEventListener("click", event => {
+  const target = event.target.closest("[data-action]");
+  if (!target) return;
+
+  const action = target.dataset.action;
+
+  if (action === "pick-guest") pickGuest(target.dataset.guest);
+  else if (action === "pick-room") pickRoom(target.dataset.room);
+  else if (action === "repair") { event.stopPropagation(); doRepair(target.dataset.room); }
+  else if (action === "quickclean") { event.stopPropagation(); doQuickClean(target.dataset.room); }
+  else if (action === "speed") setSpeed(Number(target.dataset.speed));
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const target = event.target.closest("[data-action='pick-guest'],[data-action='pick-room']");
+  if (!target) return;
+  event.preventDefault();
+  if (target.dataset.action === "pick-guest") pickGuest(target.dataset.guest);
+  else pickRoom(target.dataset.room);
+});
+
+el.checkInBtn.addEventListener("click", doCheckIn);
+el.clearBtn.addEventListener("click", () => {
+  selected = { guestId: null, roomId: null };
+  setHint("");
+  render();
+});
+el.langBtn.addEventListener("click", toggleLanguage);
+el.newBtn.addEventListener("click", newGame);
+el.auditOk.addEventListener("click", dismissAudit);
+
+document.addEventListener("pointerdown", () => {
+  pointerActive = true;
+  setTimeout(() => { pointerActive = false; }, 1200);
+}, true);
+
+document.addEventListener("pointerup", () => { pointerActive = false; }, true);
+document.addEventListener("pointercancel", () => { pointerActive = false; }, true);
+
+document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+window.addEventListener("pagehide", save);
+
+/* ----------------------------------------------------------------- loop ---- */
+function frame(now) {
+  if (!lastFrame) lastFrame = now;
+
+  // Clamp so backgrounding the tab cannot fast-forward days at once.
+  const dt = Math.min(250, Math.max(0, now - lastFrame));
+  lastFrame = now;
+
+  Model.tick(dt);
+
+  // Autosave every ~4s of play, plus on every important action.
+  saveTimer += dt;
+  if (saveTimer > 4000) {
+    saveTimer = 0;
+    save();
+  }
+
+  renderIfNeeded();
+  requestAnimationFrame(frame);
+}
+
+/* ----------------------------------------------------------------- boot ---- */
+function boot() {
+  const restored = load();
+
+  // Never resume into a paused audit state from a stale tab: close it cleanly.
+  if (state.auditOpen) {
+    state.auditOpen = false;
+    state.auditReport = null;
+    state.speed = state.lastSpeed || 1;
+    state.day += 1;
+    state.hour = 8;
+    state.minute = 0;
+    state.minuteCarryMs = 0;
+  }
+
+  render();
+
+  if (restored) {
+    toast(t("toastSaved"), "good");
+  }
+
+  lastFrame = 0;
+  requestAnimationFrame(frame);
+}
+
+if (typeof document !== "undefined" && document.getElementById("roomsGrid")) {
+  boot();
+}
+
+/* Exposed for debugging / automated checks. */
+window.HotelProto = { Model, get state() { return state; }, save, load, render, createState, money, t };
+</script>
+</body>
+</html>
