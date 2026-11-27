@@ -1,0 +1,81 @@
+namespace HotelTycoon.Core
+{
+    /// <summary>
+    /// Every player-facing string is addressed through one of these keys.
+    /// Adding a language means adding a column to LocalizationManager, not
+    /// touching UI scripts. Keys are stable and safe to reuse in prefabs.
+    /// </summary>
+    public static class LocKeys
+    {
+        // HUD
+        public const string GameTitle = "hud.title";
+        public const string HudDay = "hud.day";
+        public const string HudClock = "hud.clock";
+        public const string HudMoney = "hud.money";
+        public const string HudOccupancy = "hud.occupancy";
+        public const string HudHousekeeping = "hud.housekeeping";
+        public const string HudSpeed = "hud.speed";
+        public const string HudPaused = "hud.paused";
+        public const string HudSpeedNormal = "hud.speed.normal";
+        public const string HudSpeedFast = "hud.speed.fast";
+        public const string HudSpeedUltra = "hud.speed.ultra";
+
+        // Room status / interaction prompts
+        public const string RoomStatusVacant = "room.status.vacant";
+        public const string RoomStatusOccupied = "room.status.occupied";
+        public const string RoomStatusNeedsCleaning = "room.status.needsCleaning";
+        public const string RoomStatusUnderMaintenance = "room.status.maintenance";
+        public const string PromptRoomIdle = "prompt.room.idle";
+        public const string PromptRoomBusy = "prompt.room.busy";
+        public const string RoomTypeSingle = "room.type.single";
+        public const string RoomTypeDouble = "room.type.double";
+        public const string RoomTypeSuite = "room.type.suite";
+
+        // Front desk
+        public const string FrontDeskTitle = "frontdesk.title";
+        public const string FrontDeskNoGuest = "frontdesk.noGuest";
+        public const string FrontDeskNoRoom = "frontdesk.noRoom";
+        public const string FrontDeskGuestLine = "frontdesk.guestLine";
+        public const string FrontDeskRoomLine = "frontdesk.roomLine";
+        public const string FrontDeskCheckIn = "frontdesk.checkIn";
+        public const string FrontDeskPrev = "frontdesk.prev";
+        public const string FrontDeskNext = "frontdesk.next";
+        public const string FrontDeskClose = "frontdesk.close";
+        public const string FrontDeskHint = "frontdesk.hint";
+        public const string FrontDeskWaitingCount = "frontdesk.waitingCount";
+        public const string FrontDeskSuccess = "frontdesk.success";
+
+        // Night audit
+        public const string NightAuditTitle = "audit.title";
+        public const string NightAuditOccupancy = "audit.occupancy";
+        public const string NightAuditRoomNights = "audit.roomNights";
+        public const string NightAuditRevenue = "audit.revenue";
+        public const string NightAuditGuests = "audit.guests";
+        public const string NightAuditHint = "audit.hint";
+        public const string NightAuditApprove = "audit.approve";
+
+        // Gameplay notifications
+        public const string NoticeGuestArrived = "notice.guestArrived";
+        public const string NoticeGuestCheckedOut = "notice.guestCheckedOut";
+        public const string NoticeCleaningQueued = "notice.cleaningQueued";
+        public const string NoticeCleaningDone = "notice.cleaningDone";
+        public const string NoticeMaintenanceStarted = "notice.maintenanceStarted";
+        public const string NoticeMaintenanceDone = "notice.maintenanceDone";
+        public const string NoticeMaintenanceUnaffordable = "notice.maintenanceUnaffordable";
+        public const string NoticeMaintenanceUnavailable = "notice.maintenanceUnavailable";
+        public const string NoticeSaved = "notice.saved";
+        public const string NoticeLoaded = "notice.loaded";
+        public const string NoticeNothingToLoad = "notice.noSave";
+
+        // Check-in failure reasons
+        public const string FailNoGuest = "fail.noGuest";
+        public const string FailNoRoom = "fail.noRoom";
+        public const string FailRoomBusy = "fail.roomBusy";
+        public const string FailPartyTooLarge = "fail.partyTooLarge";
+        public const string FailCannotAfford = "fail.cannotAfford";
+        public const string FailGuestGone = "fail.guestGone";
+
+        // Maintenance task descriptions
+        public const string MaintenanceGuestReported = "maintenance.guestReported";
+    }
+}

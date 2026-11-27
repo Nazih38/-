@@ -1,0 +1,204 @@
+using System;
+using HotelTycoon.AI;
+using HotelTycoon.Core;
+using HotelTycoon.Interaction;
+using UnityEngine;
+
+namespace HotelTycoon.Hotel
+{
+    /// <summary>
+    /// Scene-side room. It owns its visual status and guest assignment, but never
+    /// decides business rules: HotelManager tells it when to change status.
+    ///
+    /// Implements IInteractable so the player can inspect a room door and request
+    /// maintenance without any direct reference to the player or UI.
+    /// </summary>
+    public sealed class RoomController : MonoBehaviour, IInteractable
+    {
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+
+        [Header("Data")]
+        [SerializeField] private RoomData _data = new RoomData();
+
+        [Header("Runtime state (read-only in inspector)")]
+        [SerializeField] private RoomStatus _status = RoomStatus.Vacant;
+
+        [Header("Presentation")]
+        [Tooltip("Optional point guests walk to when staying in this room.")]
+        [SerializeField] private Transform _interactionAnchor;
+
+        [Tooltip("Renderers tinted by room status (URP Lit uses _BaseColor).")]
+        [SerializeField] private Renderer[] _statusRenderers;
+
+        [SerializeField] private Color _vacantColor = new Color(0.29f, 0.86f, 0.5f);
+        [SerializeField] private Color _occupiedColor = new Color(0.95f, 0.67f, 0.22f);
+        [SerializeField] private Color _needsCleaningColor = new Color(0.93f, 0.35f, 0.35f);
+        [SerializeField] private Color _maintenanceColor = new Color(0.55f, 0.55f, 0.6f);
+
+        private MaterialPropertyBlock _propertyBlock;
+
+        public RoomData Data => _data;
+        public RoomStatus Status => _status;
+        public string RoomId => _data.roomId;
+        public string RoomNumber => _data.roomNumber;
+        public RoomType Type => _data.roomType;
+        public int MaxOccupancy => _data.maxOccupancy;
+        public decimal NightlyRate => _data.NightlyRate;
+        public GuestData CurrentGuest { get; private set; }
+        public bool IsAvailable => _status == RoomStatus.Vacant;
+
+        public Vector3 InteractionPoint =>
+            _interactionAnchor != null ? _interactionAnchor.position : transform.position;
+
+        /// <summary>previousStatus, newStatus.</summary>
+        public event Action<RoomController, RoomStatus, RoomStatus> StatusChanged;
+
+        /// <summary>guest is null when the room becomes empty.</summary>
+        public event Action<RoomController, GuestData> GuestChanged;
+
+        /// <summary>Forwarded to HotelManager so only it can authorize maintenance.</summary>
+        public event Action<RoomController, string> MaintenanceRequested;
+
+        private void Awake()
+        {
+            _data.EnsureId();
+            _propertyBlock = new MaterialPropertyBlock();
+            ApplyStatusVisual();
+        }
+
+        /// <summary>
+        /// Changes room status exactly once per transition and fires a single event.
+        /// All listeners (housekeeping, HUD, front desk) react to that event.
+        /// </summary>
+        public void SetStatus(RoomStatus newStatus)
+        {
+            if (_status == newStatus)
+            {
+                return;
+            }
+
+            RoomStatus previous = _status;
+            _status = newStatus;
+            ApplyStatusVisual();
+            StatusChanged?.Invoke(this, previous, newStatus);
+        }
+
+        public void AssignGuest(GuestData guest)
+        {
+            CurrentGuest = guest;
+            GuestChanged?.Invoke(this, guest);
+        }
+
+        public void ClearGuest()
+        {
+            if (CurrentGuest == null)
+            {
+                return;
+            }
+
+            CurrentGuest = null;
+            GuestChanged?.Invoke(this, null);
+        }
+
+        public RoomSaveState CaptureState()
+        {
+            return new RoomSaveState
+            {
+                roomId = _data.roomId,
+                roomNumber = _data.roomNumber,
+                floor = _data.floor,
+                roomType = (int)_data.roomType,
+                maxOccupancy = _data.maxOccupancy,
+                nightlyRate = _data.nightlyRate,
+                status = (int)_status,
+                guestId = CurrentGuest != null ? CurrentGuest.guestId : string.Empty
+            };
+        }
+
+        /// <summary>Restores persisted data without firing gameplay decisions.</summary>
+        public void ApplyState(RoomSaveState state, GuestData guest)
+        {
+            if (state == null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(state.roomId))
+            {
+                _data.roomId = state.roomId;
+            }
+
+            _data.roomNumber = state.roomNumber;
+            _data.floor = state.floor;
+            _data.roomType = (RoomType)state.roomType;
+            _data.maxOccupancy = state.maxOccupancy;
+            _data.nightlyRate = state.nightlyRate;
+            CurrentGuest = guest;
+
+            SetStatus((RoomStatus)state.status);
+        }
+
+        // ----- IInteractable -------------------------------------------------
+
+        public bool CanInteract =>
+            _status == RoomStatus.Vacant || _status == RoomStatus.NeedsCleaning;
+
+        public string GetPrompt(LocalizationManager localization)
+        {
+            string statusLabel = localization.Get(_status.ToLocKey());
+            string key = CanInteract ? LocKeys.PromptRoomIdle : LocKeys.PromptRoomBusy;
+            return localization.Get(key, _data.roomNumber, statusLabel);
+        }
+
+        public void Interact(GameObject interactor)
+        {
+            if (!CanInteract)
+            {
+                return;
+            }
+
+            // Report an issue; HotelManager decides whether a task is created.
+            MaintenanceRequested?.Invoke(this, LocKeys.MaintenanceGuestReported);
+        }
+
+        // ----- Presentation --------------------------------------------------
+
+        private void ApplyStatusVisual()
+        {
+            if (_propertyBlock == null || _statusRenderers == null || _statusRenderers.Length == 0)
+            {
+                return;
+            }
+
+            Color color = GetStatusColor(_status);
+            for (int i = 0; i < _statusRenderers.Length; i++)
+            {
+                Renderer target = _statusRenderers[i];
+                if (target == null)
+                {
+                    continue;
+                }
+
+                // MaterialPropertyBlock avoids instantiating materials per room.
+                target.GetPropertyBlock(_propertyBlock);
+                _propertyBlock.SetColor(BaseColorId, color);
+                target.SetPropertyBlock(_propertyBlock);
+            }
+        }
+
+        private Color GetStatusColor(RoomStatus status)
+        {
+            switch (status)
+            {
+                case RoomStatus.Occupied:
+                    return _occupiedColor;
+                case RoomStatus.NeedsCleaning:
+                    return _needsCleaningColor;
+                case RoomStatus.UnderMaintenance:
+                    return _maintenanceColor;
+                default:
+                    return _vacantColor;
+            }
+        }
+    }
+}

@@ -1,0 +1,222 @@
+using System;
+using System.Collections;
+using HotelTycoon.Core;
+using HotelTycoon.Hotel;
+using UnityEngine;
+
+namespace HotelTycoon.AI
+{
+    /// <summary>
+    /// Creates guest bodies on a schedule and wires each one to the hotel. Keeps a
+    /// hard cap on live guests and only spawns when the hotel can actually take them,
+    /// which protects both performance and the front-desk queue.
+    ///
+    /// It raises GuestArrived/GuestDeparted; GameManager forwards those to
+    /// HotelManager and Housekeeping, so the spawner never references those systems.
+    /// </summary>
+    public sealed class GuestSpawner : MonoBehaviour
+    {
+        [Header("Prefab & navigation points")]
+        [SerializeField] private GuestAI _guestPrefab;
+        [SerializeField] private Transform _spawnPoint;
+        [SerializeField] private Transform _frontDeskPoint;
+        [SerializeField] private Transform _exitPoint;
+
+        [Header("Pacing")]
+        [SerializeField, Min(1f)] private float _secondsBetweenGuests = 18f;
+        [SerializeField, Min(0f)] private float _firstGuestDelaySeconds = 8f;
+        [SerializeField, Min(1)] private int _maxActiveGuests = 6;
+
+        [Header("Name pools")]
+        [SerializeField] private string[] _firstNames =
+        {
+            "Layla", "Omar", "Sara", "Yousef", "Nora", "Khalid", "Maya", "Tariq"
+        };
+
+        [SerializeField] private string[] _lastNames =
+        {
+            "Hassan", "Mansour", "Sultan", "Rahman", "Farouk", "Nasser", "Haddad", "Karim"
+        };
+
+        [Header("Guest profile")]
+        [SerializeField, Min(1)] private int _maxNights = 3;
+        [SerializeField, Min(1)] private int _maxPartySize = 3;
+
+        private HotelManager _hotel;
+        private TimeManager _time;
+        private Coroutine _spawnRoutine;
+        private bool _spawning;
+        private int _activeGuestCount;
+
+        public event Action<GuestAI> GuestArrived;
+        public event Action<GuestData> GuestDeparted;
+
+        public void Initialize(HotelManager hotel, TimeManager time)
+        {
+            _hotel = hotel;
+            _time = time;
+        }
+
+        public void BeginSpawning()
+        {
+            if (_spawning)
+            {
+                return;
+            }
+
+            _spawning = true;
+            _spawnRoutine = StartCoroutine(SpawnRoutine());
+        }
+
+        public void StopSpawning()
+        {
+            _spawning = false;
+
+            if (_spawnRoutine != null)
+            {
+                StopCoroutine(_spawnRoutine);
+                _spawnRoutine = null;
+            }
+        }
+
+        private IEnumerator SpawnRoutine()
+        {
+            if (_firstGuestDelaySeconds > 0f)
+            {
+                yield return new WaitForSeconds(_firstGuestDelaySeconds);
+            }
+
+            while (_spawning)
+            {
+                if (CanSpawn())
+                {
+                    SpawnGuest();
+                }
+
+                yield return new WaitForSeconds(_secondsBetweenGuests);
+            }
+        }
+
+        private bool CanSpawn()
+        {
+            if (_guestPrefab == null)
+            {
+                return false;
+            }
+
+            if (_activeGuestCount >= _maxActiveGuests)
+            {
+                return false;
+            }
+
+            return _hotel != null && _hotel.CanAcceptGuests;
+        }
+
+        /// <summary>Creates a random guest right now (also useful from debug UI).</summary>
+        public GuestAI SpawnGuest()
+        {
+            if (_guestPrefab == null)
+            {
+                return null;
+            }
+
+            GuestData guest = BuildRandomGuest();
+            return SpawnAt(guest, SpawnPosition);
+        }
+
+        /// <summary>
+        /// Re-creates the visual body for a guest loaded from a save. In-house guests
+        /// reappear at their room; waiting guests reappear at the entrance.
+        /// </summary>
+        public void RestoreGuest(GuestData guest)
+        {
+            if (guest == null || _guestPrefab == null)
+            {
+                return;
+            }
+
+            Vector3 position = SpawnPosition;
+
+            if (guest.state == GuestState.Staying &&
+                _hotel != null &&
+                _hotel.TryGetRoom(guest.roomId, out RoomController room) &&
+                room != null)
+            {
+                position = room.InteractionPoint;
+            }
+
+            SpawnAt(guest, position);
+        }
+
+        private GuestAI SpawnAt(GuestData guest, Vector3 position)
+        {
+            if (guest == null || _guestPrefab == null)
+            {
+                return null;
+            }
+
+            guest.EnsureId();
+            GuestAI guestAI = Instantiate(_guestPrefab, position, Quaternion.identity);
+            _activeGuestCount++;
+
+            guestAI.Initialize(guest, _hotel, FrontDeskPosition, ExitPosition);
+            guestAI.Departed += HandleGuestDeparted;
+
+            GuestArrived?.Invoke(guestAI);
+            return guestAI;
+        }
+
+        private GuestData BuildRandomGuest()
+        {
+            int nights = UnityEngine.Random.Range(1, Mathf.Max(1, _maxNights) + 1);
+            int partySize = UnityEngine.Random.Range(1, Mathf.Max(1, _maxPartySize) + 1);
+            int arrivalDay = _time != null ? _time.Day : 1;
+
+            decimal averageRate = _hotel != null ? _hotel.AverageNightlyRate : 100m;
+            float budget = (float)averageRate * nights * UnityEngine.Random.Range(1.05f, 1.6f);
+
+            return new GuestData
+            {
+                guestId = Guid.NewGuid().ToString("N"),
+                fullName = BuildName(),
+                partySize = partySize,
+                nights = nights,
+                budget = budget,
+                satisfaction = UnityEngine.Random.Range(65f, 95f),
+                state = GuestState.Waiting,
+                roomId = string.Empty,
+                arrivalDay = arrivalDay,
+                departureDay = arrivalDay + nights
+            };
+        }
+
+        private string BuildName()
+        {
+            string first = PickName(_firstNames);
+            string last = PickName(_lastNames);
+            return string.IsNullOrEmpty(first) ? last : first + " " + last;
+        }
+
+        private static string PickName(string[] pool)
+        {
+            if (pool == null || pool.Length == 0)
+            {
+                return "Guest";
+            }
+
+            return pool[UnityEngine.Random.Range(0, pool.Length)];
+        }
+
+        private void HandleGuestDeparted(GuestData guest)
+        {
+            _activeGuestCount = Mathf.Max(0, _activeGuestCount - 1);
+            GuestDeparted?.Invoke(guest);
+        }
+
+        private Vector3 SpawnPosition => _spawnPoint != null ? _spawnPoint.position : transform.position;
+
+        private Vector3 FrontDeskPosition => _frontDeskPoint != null ? _frontDeskPoint.position : transform.position;
+
+        private Vector3 ExitPosition => _exitPoint != null ? _exitPoint.position : transform.position;
+    }
+}

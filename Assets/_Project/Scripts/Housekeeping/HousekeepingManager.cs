@@ -1,0 +1,223 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using HotelTycoon.Core;
+using HotelTycoon.Hotel;
+using UnityEngine;
+
+namespace HotelTycoon.Housekeeping
+{
+    public enum MaintenanceRequestResult
+    {
+        Queued = 0,
+        Unavailable = 1,
+        CannotAfford = 2
+    }
+
+    /// <summary>
+    /// Owns cleaning and maintenance jobs. It listens to room status changes (wired by
+    /// GameManager), turns "NeedsCleaning" into a timed job, and returns the room to
+    /// "Vacant" when the job finishes.
+    ///
+    /// All jobs are advanced by ONE coroutine, which keeps simulation cost flat and
+    /// independent of how many rooms the hotel has.
+    /// </summary>
+    public sealed class HousekeepingManager : MonoBehaviour
+    {
+        [Header("Cleaning")]
+        [SerializeField, Min(1f)] private float _cleaningDurationSeconds = 25f;
+
+        [Header("Maintenance")]
+        [SerializeField, Min(1f)] private float _maintenanceDurationSeconds = 45f;
+        [SerializeField, Min(0f)] private double _maintenanceCalloutCost = 150d;
+
+        private readonly List<CleaningTask> _cleaningTasks = new List<CleaningTask>();
+        private readonly List<MaintenanceTask> _maintenanceTasks = new List<MaintenanceTask>();
+
+        private HotelManager _hotel;
+        private EconomyManager _economy;
+
+        public IReadOnlyList<CleaningTask> CleaningTasks => _cleaningTasks;
+        public IReadOnlyList<MaintenanceTask> MaintenanceTasks => _maintenanceTasks;
+        public int PendingCleaningCount => _cleaningTasks.Count;
+        public int PendingMaintenanceCount => _maintenanceTasks.Count;
+        public decimal MaintenanceCalloutCost => (decimal)_maintenanceCalloutCost;
+
+        public event Action<CleaningTask> CleaningQueued;
+        public event Action<CleaningTask> CleaningCompleted;
+        public event Action<MaintenanceTask> MaintenanceStarted;
+        public event Action<MaintenanceTask> MaintenanceCompleted;
+        public event Action HousekeepingChanged;
+
+        public void Initialize(HotelManager hotel, EconomyManager economy)
+        {
+            _hotel = hotel;
+            _economy = economy;
+
+            // Catch rooms that were already dirty when the scene started.
+            if (_hotel != null)
+            {
+                IReadOnlyList<RoomController> rooms = _hotel.Rooms;
+                for (int i = 0; i < rooms.Count; i++)
+                {
+                    RoomController room = rooms[i];
+                    if (room != null && room.Status == RoomStatus.NeedsCleaning)
+                    {
+                        QueueCleaning(room);
+                    }
+                }
+            }
+
+            StartCoroutine(TaskTicker());
+        }
+
+        /// <summary>Hotel event handler: a room that just became dirty gets one job.</summary>
+        public void OnRoomStatusChanged(RoomController room, RoomStatus previous, RoomStatus current)
+        {
+            if (current == RoomStatus.NeedsCleaning)
+            {
+                QueueCleaning(room);
+            }
+        }
+
+        public void QueueCleaning(RoomController room)
+        {
+            if (room == null || HasCleaningTask(room.RoomId))
+            {
+                return;
+            }
+
+            CleaningTask task = new CleaningTask(room.RoomId, room.RoomNumber, _cleaningDurationSeconds);
+            _cleaningTasks.Add(task);
+
+            CleaningQueued?.Invoke(task);
+            HousekeepingChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Charges the call-out fee first, then takes the room out of service. If the
+        /// hotel cannot pay, nothing changes and the caller gets a reason to localize.
+        /// </summary>
+        public MaintenanceRequestResult TryQueueMaintenance(RoomController room, string issueKey)
+        {
+            if (room == null ||
+                room.Status == RoomStatus.Occupied ||
+                room.Status == RoomStatus.UnderMaintenance ||
+                HasMaintenanceTask(room.RoomId))
+            {
+                return MaintenanceRequestResult.Unavailable;
+            }
+
+            decimal cost = (decimal)_maintenanceCalloutCost;
+
+            if (_economy != null &&
+                !_economy.TrySpend(cost, TransactionCategory.Maintenance, $"Maintenance · room {room.RoomNumber}"))
+            {
+                return MaintenanceRequestResult.CannotAfford;
+            }
+
+            room.SetStatus(RoomStatus.UnderMaintenance);
+
+            MaintenanceTask task = new MaintenanceTask(
+                room.RoomId,
+                room.RoomNumber,
+                issueKey,
+                _maintenanceDurationSeconds,
+                _maintenanceCalloutCost);
+
+            _maintenanceTasks.Add(task);
+
+            MaintenanceStarted?.Invoke(task);
+            HousekeepingChanged?.Invoke();
+            return MaintenanceRequestResult.Queued;
+        }
+
+        private IEnumerator TaskTicker()
+        {
+            while (true)
+            {
+                float deltaTime = Time.deltaTime;
+                TickTasks(deltaTime);
+                yield return null;
+            }
+        }
+
+        private void TickTasks(float deltaTime)
+        {
+            for (int i = _cleaningTasks.Count - 1; i >= 0; i--)
+            {
+                CleaningTask task = _cleaningTasks[i];
+                task.Tick(deltaTime);
+
+                if (!task.IsComplete)
+                {
+                    continue;
+                }
+
+                _cleaningTasks.RemoveAt(i);
+
+                RoomController room = ResolveRoom(task.roomId);
+                if (room != null && room.Status == RoomStatus.NeedsCleaning)
+                {
+                    room.SetStatus(RoomStatus.Vacant);
+                }
+
+                CleaningCompleted?.Invoke(task);
+                HousekeepingChanged?.Invoke();
+            }
+
+            for (int i = _maintenanceTasks.Count - 1; i >= 0; i--)
+            {
+                MaintenanceTask task = _maintenanceTasks[i];
+                task.Tick(deltaTime);
+
+                if (!task.IsComplete)
+                {
+                    continue;
+                }
+
+                _maintenanceTasks.RemoveAt(i);
+
+                RoomController room = ResolveRoom(task.roomId);
+                if (room != null && room.Status == RoomStatus.UnderMaintenance)
+                {
+                    room.SetStatus(RoomStatus.Vacant);
+                }
+
+                MaintenanceCompleted?.Invoke(task);
+                HousekeepingChanged?.Invoke();
+            }
+        }
+
+        private bool HasCleaningTask(string roomId)
+        {
+            for (int i = 0; i < _cleaningTasks.Count; i++)
+            {
+                if (_cleaningTasks[i].roomId == roomId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool HasMaintenanceTask(string roomId)
+        {
+            for (int i = 0; i < _maintenanceTasks.Count; i++)
+            {
+                if (_maintenanceTasks[i].roomId == roomId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private RoomController ResolveRoom(string roomId)
+        {
+            return _hotel != null && _hotel.TryGetRoom(roomId, out RoomController room) ? room : null;
+        }
+    }
+}
