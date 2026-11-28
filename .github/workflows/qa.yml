@@ -1,0 +1,41 @@
+name: Sunset Bay Hotel QA
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  headless-csharp-qa:
+    name: Headless C# QA (226+ checks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build Qa.csproj
+        run: dotnet build .qa/Qa.csproj --configuration Release
+
+      - name: Run headless QA verification suite
+        run: dotnet run --project .qa/Qa.csproj --configuration Release --no-build
+
+  web-prototype-qa:
+    name: Mobile Web Prototype QA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run web prototype tests
+        run: node .qa/web/proto-extra-test.mjs
