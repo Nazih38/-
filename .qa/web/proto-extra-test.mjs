@@ -1,7 +1,7 @@
-/* Headless checks for the web prototype, including all Phase 2 systems:
-   VIP profiles/preferences, blacklist, folios + extras at 11:00 check-out,
-   lost & found returns, OTA commission, reviews + star rating, room inspection
-   and the expanded night audit KPIs (ADR, RevPAR, extras, commissions, net).
+/* Headless checks for the web prototype, including Phase 2 (VIP profiles,
+   blacklist, folios, lost & found, OTA commission, reviews, inspection, audit
+   KPIs) and Phase 3 (room upgrades, staff hire/fire + automation + payroll,
+   floor 2 expansion to 8 rooms, daily utilities in the night audit).
    Run from the repo root: node .qa/web/proto-extra-test.mjs */
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -60,12 +60,14 @@ const reset = () => {
   s.balanceCents = 100000;
   s.guests.length = 0;
   s.rooms = H.createState().rooms;
-  s.audit = { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0 };
+  s.audit = { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0,
+    payrollCents: 0, utilitiesCents: 0 };
   s.auditOpen = false; s.auditReport = null;
   s.starRating = 3; s.reviews.length = 0; s.lostItems.length = 0;
   s.blacklist.length = 0; s.folios.length = 0;
   s.log.length = 0;
-  s.speed = 1; s.lastSpeed = 1;
+  s.speed = 1; s.lastSpeed = 1; s.spawnInMs = 4000;
+  s.staff.length = 0; s.floorTwoUnlocked = false;
 };
 
 const guest = (id, party, nights, budget, extra = {}) => Object.assign({
@@ -137,14 +139,18 @@ check('report occupancy uses sellable rooms', r.occupancyPct === 67, r.occupancy
 check('report room nights sold', r.roomNights === 2, r.roomNights);
 check('report ADR = room revenue / room nights', r.adrCents === 11200, r.adrCents);
 check('report RevPAR = room revenue / sellable rooms', r.revParCents === 7467, r.revParCents);
-check('report net = revenue + extras - maintenance - commission', r.netCents === 10350, r.netCents);
+// Phase 3 adds the daily utilities bill ($40 + $10 per occupied room = $60 here).
+check('report utilities cost', r.utilitiesCents === 6000, r.utilitiesCents);
+check('report payroll is zero with no staff', r.payrollCents === 0, r.payrollCents);
+check('report net = revenue + extras - costs - payroll - utilities', r.netCents === 4350, r.netCents);
 check('audit accumulators reset', st().audit.revenueCents === 0 && st().audit.extrasCents === 0 &&
   st().audit.commissionCents === 0 && st().audit.maintenanceCents === 0 && st().audit.roomNights === 0);
 
 H.render();
 const rows = els.get('auditRows').innerHTML;
 check('modal lists the expanded KPI rows', ['ADR', 'RevPAR', 'Extras revenue', 'OTA commissions',
-  'Sellable rooms', 'Net profit', 'Daily revenue'].every(text => rows.includes(text)), rows.length + ' chars');
+  'Sellable rooms', 'Net profit', 'Daily revenue', 'Payroll', 'Utilities'].every(text => rows.includes(text)),
+  rows.length + ' chars');
 check('approve button label', clean(els.get('auditOk').textContent) === 'Approve & start next day', els.get('auditOk').textContent);
 
 // --- day rollover ---------------------------------------------------------
@@ -158,7 +164,7 @@ st().audit.maintenanceCents = 4500;
 H.save();
 const raw = store.get('sunsetBay.hotel.prototype.v1');
 check('save includes maintenance costs', raw.includes('"maintenanceCents"'), raw.length + ' bytes');
-check('save is version 2', raw.includes('"version":2'));
+check('save is version 3', raw.includes('"version":3'));
 const saved = st().balanceCents;
 st().balanceCents = 7;
 check('load restores state', H.load() === true && st().balanceCents === saved);
@@ -382,7 +388,7 @@ check('version 1 audit gains the new KPI fields', st().audit.extrasCents === 0 &
 check('version 1 save defaults to a three star hotel', st().starRating === 3);
 check('version 1 save gets empty Phase 2 collections', st().reviews.length === 0 &&
   st().lostItems.length === 0 && st().blacklist.length === 0 && st().folios.length === 0);
-check('loaded save is upgraded to version 2', st().version === 2);
+check('loaded save is upgraded to version 3', st().version === 3);
 
 // --- version 2 round trip -------------------------------------------------
 reset();
@@ -477,6 +483,263 @@ check('Arabic return label', H.t('lostItemReturn') === 'إرجاع', H.t('lostIt
 check('Arabic review comment', H.t('reviewStars2').length > 0 && H.t('reviewStars2') !== 'reviewStars2');
 check('Arabic empty lost and found', H.t('lostFoundEmpty').includes('الغرف'));
 st().lang = 'en'; H.render();
+
+/* ======================================================================== */
+/* Phase 3                                                                  */
+/* ======================================================================== */
+
+// --- the hotel now has an expansion wing ----------------------------------
+reset();
+check('boot builds eight rooms', st().rooms.length === 8, st().rooms.length);
+check('four rooms are sellable at boot', M.enabledRooms().length === 4, M.enabledRooms().length);
+check('the expansion wing starts locked', M.lockedRooms().length === 4 && M.lockedRooms().every(r => r.expansion));
+check('expansion rooms sit on floor 2', M.lockedRooms().every(r => r.floor === 2));
+check('locked rooms are excluded from capacity', M.sellable() === 4 && M.vacant() === 4);
+
+// --- room upgrades --------------------------------------------------------
+reset();
+check('upgrade shop has four items', C.UPGRADE_CATALOG.length === 4);
+check('upgrade prices match the Unity catalogue',
+  JSON.stringify(C.UPGRADE_CATALOG.map(u => [u.type, u.priceCents, u.rateBonusCents, u.satBonus])) ===
+  JSON.stringify([['smartTv', 25000, 1500, 2], ['premiumBed', 40000, 3000, 5],
+    ['luxuryAc', 35000, 2200, 3], ['decorPackage', 30000, 1800, 4]]));
+
+const cashBeforeUpgrade = st().balanceCents;
+const bought = M.buyUpgrade('101', 'smartTv');
+check('buying an upgrade succeeds', bought.ok === true);
+check('the upgrade price leaves the balance', st().balanceCents === cashBeforeUpgrade - 25000,
+  cashBeforeUpgrade - st().balanceCents);
+check('the upgrade is recorded on the room', M.hasUpgrade(M.room('101'), 'smartTv') === true);
+check('buying the same upgrade twice is refused', M.buyUpgrade('101', 'smartTv').reason === 'failUpgradeOwned');
+check('the saved base rate is untouched', M.room('101').rateCents === 8900, M.room('101').rateCents);
+check('the upgrade lifts the effective rate', M.roomRate(M.room('101')) === 10400, M.roomRate(M.room('101')));
+check('upgrades on a locked room are refused', M.buyUpgrade('301', 'smartTv').reason === 'failRoomLocked');
+
+st().balanceCents = 100;
+check('an upgrade needs cash', M.buyUpgrade('102', 'premiumBed').reason === 'failUpgradeCash');
+st().balanceCents = 100000;
+
+st().guests.push(guest('u1', 1, 2, 100000, { satisfaction: 80 }));
+const upgraded = M.checkIn('u1', '101');
+check('check-in bills the upgraded rate', upgraded.total === 20800, upgraded.total);
+check('the upgrade satisfaction bonus reaches the guest', M.guest('u1').satisfaction === 82,
+  M.guest('u1').satisfaction);
+check('upgrades stack across the catalogue', (() => {
+  M.buyUpgrade('102', 'premiumBed');
+  M.buyUpgrade('102', 'decorPackage');
+  return M.roomRate(M.room('102')) === 13500 + 3000 + 1800 && M.upgradeSatBonus(M.room('102')) === 9;
+})(), M.roomRate(M.room('102')));
+
+// --- staff roster and payroll --------------------------------------------
+reset();
+check('three staff roles on offer', C.STAFF_CATALOG.length === 3);
+check('wages match the Unity catalogue',
+  JSON.stringify(C.STAFF_CATALOG.map(s => [s.role, s.wageCents])) ===
+  JSON.stringify([['housekeeper', 6000], ['receptionist', 7500], ['maintenanceTech', 7000]]));
+
+const hired = M.hire('housekeeper');
+check('hiring records the employee', hired.ok === true && M.isHired('housekeeper') && st().staff.length === 1);
+check('hiring the same role twice is refused', M.hire('housekeeper').reason === 'failAlreadyHired');
+check('payroll totals the daily wages', M.payrollTotal() === 6000, M.payrollTotal());
+check('firing removes the employee', M.fire('housekeeper').ok === true && M.isHired('housekeeper') === false);
+check('firing someone who is not hired is refused', M.fire('housekeeper').reason === 'failNoRole');
+
+// housekeeper: half the cleaning time and an automatic inspection
+reset();
+M.hire('housekeeper');
+st().guests.push(guest('hk1', 1, 1, 50000));
+M.checkIn('hk1', '101');
+st().day = M.guest('hk1').departureDay; st().hour = 10; st().minute = 59; st().minuteCarryMs = 0;
+sandbox.Math.random = () => 0.99;
+M.tick(1200);
+check('housekeeper halves the cleaning job', Math.round(M.room('101').taskLeftMs) === C.CLEAN_MS * 0.5,
+  M.room('101').taskLeftMs);
+M.tick(10000);
+sandbox.Math.random = realRandom;
+check('housekeeper finishes the room', M.room('101').status === 'vacant', M.room('101').status);
+check('housekeeper inspects the room automatically', M.room('101').inspected === true);
+
+// receptionist: slower patience decay and automatic check-ins
+reset();
+st().guests.push(guest('rc1', 1, 1, 50000));
+const patienceBefore = M.guest('rc1').patienceLeftMs;
+M.tick(1000);
+check('without a receptionist patience drains at full speed',
+  M.guest('rc1').patienceLeftMs === patienceBefore - 1000, patienceBefore - M.guest('rc1').patienceLeftMs);
+
+reset();
+M.hire('receptionist');
+st().guests.push(guest('rc2', 1, 1, 50000));
+const patienceHired = M.guest('rc2').patienceLeftMs;
+M.tick(1000);
+check('receptionist halves the patience decay', M.guest('rc2').patienceLeftMs === patienceHired - 500,
+  patienceHired - M.guest('rc2').patienceLeftMs);
+
+reset();
+st().guests.push(guest('rc3', 1, 1, 50000));
+st().hour = 9; st().minute = 59; st().minuteCarryMs = 0;
+M.tick(1200);
+check('without a receptionist a guest waits at the desk', M.guest('rc3').state === 'waiting');
+M.hire('receptionist');
+st().minute = 59; st().minuteCarryMs = 0;
+M.tick(1200);
+check('the receptionist checks waiting guests in', M.guest('rc3').state === 'staying', M.guest('rc3').state);
+check('the automatic check-in fills a real room', M.room('101').status === 'occupied');
+check('the receptionist still respects the front desk rules', (() => {
+  st().guests.push(guest('rc4', 5, 1, 50000));      // no room sleeps 5
+  st().minute = 59; st().minuteCarryMs = 0;
+  M.tick(1200);
+  return M.guest('rc4').state === 'waiting';
+})());
+
+// maintenance technician: cheaper, faster repairs
+reset();
+check('call-out is $150 without a technician', M.maintenanceCost() === 15000 && M.repairMs() === C.REPAIR_MS);
+M.hire('maintenanceTech');
+check('technician discounts the call-out to $100', M.maintenanceCost() === 10000, M.maintenanceCost());
+check('technician halves the repair time', M.repairMs() === C.REPAIR_MS * 0.5, M.repairMs());
+const cashBeforeTechRepair = st().balanceCents;
+M.requestRepair('102');
+check('repair charges the discounted fee', cashBeforeTechRepair - st().balanceCents === 10000,
+  cashBeforeTechRepair - st().balanceCents);
+check('repair books the discounted fee in the audit', st().audit.maintenanceCents === 10000);
+check('repair job uses the discounted duration', M.room('102').taskTotalMs === C.REPAIR_MS * 0.5);
+
+// --- payroll and utilities at the night audit ----------------------------
+reset();
+M.hire('housekeeper');
+M.hire('receptionist');                                   // $60 + $75 = $135
+st().guests.push(guest('pay1', 1, 1, 50000));
+M.checkIn('pay1', '101');
+const cashBeforeAudit = st().balanceCents;
+st().day = 4; st().hour = 2; st().minute = 59; st().minuteCarryMs = 0;
+M.tick(1200);
+
+const payrollReport = st().auditReport;
+check('the audit charges payroll', payrollReport.payrollCents === 13500, payrollReport.payrollCents);
+check('utilities are $40 + $10 per occupied room', payrollReport.utilitiesCents === 5000,
+  payrollReport.utilitiesCents);
+check('payroll and utilities leave the balance',
+  st().balanceCents === cashBeforeAudit - 13500 - 5000, cashBeforeAudit - st().balanceCents);
+check('net profit subtracts payroll and utilities',
+  payrollReport.netCents === payrollReport.revenueCents + payrollReport.extrasCents -
+    payrollReport.maintenanceCents - payrollReport.commissionCents -
+    payrollReport.payrollCents - payrollReport.utilitiesCents, payrollReport.netCents);
+check('the utilities bill scales with occupancy', M.pendingUtilities() === 5000, M.pendingUtilities());
+check('an empty hotel still pays the base utility fee', (() => {
+  st().guests.length = 0;
+  st().rooms.forEach(room => { if (room.status === 'occupied') { room.status = 'vacant'; room.guestId = null; } });
+  return M.pendingUtilities() === 4000;
+})(), M.pendingUtilities());
+
+// mandatory costs never overdraw the account
+reset();
+M.hire('receptionist');
+st().balanceCents = 10000;
+st().day = 4; st().hour = 2; st().minute = 59; st().minuteCarryMs = 0;
+M.tick(1200);
+check('payroll takes what is left, never more', st().balanceCents === 0 &&
+  st().auditReport.utilitiesCents === 4000 && st().auditReport.payrollCents === 6000,
+  st().auditReport.utilitiesCents + '/' + st().auditReport.payrollCents);
+
+// --- floor 2 expansion ----------------------------------------------------
+reset();
+check('floor 2 starts locked', st().floorTwoUnlocked === false && M.canUnlockFloorTwo() === false);
+check('floor 2 needs a 3.5 star rating', M.unlockFloorTwo().reason === 'failFloorTwoStars');
+st().starRating = 3.5;
+st().balanceCents = 199900;
+check('floor 2 needs $2,000', M.unlockFloorTwo().reason === 'failFloorTwoCash');
+st().balanceCents = 250000;
+const unlocked = M.unlockFloorTwo();
+check('floor 2 unlocks at 3.5 stars with the cash', unlocked.ok === true && st().floorTwoUnlocked === true);
+check('the unlock costs $2,000', st().balanceCents === 50000, st().balanceCents);
+check('all eight rooms are sellable afterwards', M.enabledRooms().length === 8 && M.sellable() === 8);
+check('the expansion rooms are no longer locked', M.lockedRooms().length === 0);
+check('unlocking twice is refused', M.unlockFloorTwo().reason === 'failFloorTwoOwned');
+st().guests.push(guest('f2a', 4, 1, 100000));
+check('an expansion room can be sold', M.checkIn('f2a', '304').ok === true && M.room('304').status === 'occupied');
+check('expansion room rates match the Unity wing', M.room('304').rateCents === 34900 && M.room('303').rateCents === 24900);
+
+// --- UI -------------------------------------------------------------------
+reset(); st().lang = 'en'; H.render();
+check('locked rooms render as locked', els.get('roomsGrid').innerHTML.includes('data-status="locked"'));
+check('operations panel lists the three roles', ['Housekeeper', 'Receptionist', 'Maintenance Tech']
+  .every(name => els.get('opsList').innerHTML.includes(name)));
+check('operations panel shows the floor 2 offer', els.get('opsList').innerHTML.includes('Unlock floor 2') &&
+  els.get('opsList').innerHTML.includes('$2,000.00'));
+check('room cards offer an upgrades button', els.get('roomsGrid').innerHTML.includes('data-action="upgrades"'));
+
+H.pickRoom('101');
+M.buyUpgrade('101', 'luxuryAc');
+H.render();
+check('the room card shows the upgraded rate', els.get('roomsGrid').innerHTML.includes('$111.00'),
+  '$89 + $22 = $111');
+check('the room card counts installed upgrades', els.get('roomsGrid').innerHTML.includes('Upgrades 1/4'));
+
+st().auditReport = { day: 3, occupied: 1, total: 8, sellableRooms: 8, occupancyPct: 13, guestsInHouse: 1,
+  roomNights: 1, revenueCents: 8900, extrasCents: 0, commissionCents: 0, maintenanceCents: 0,
+  payrollCents: 7500, utilitiesCents: 5000, adrCents: 8900, revParCents: 1113, netCents: -3600 };
+st().auditOpen = true;
+H.render();
+const auditHtml = els.get('auditRows').innerHTML;
+check('audit modal lists payroll and utilities', auditHtml.includes('Payroll') && auditHtml.includes('Utilities'));
+check('audit modal shows the payroll amount', auditHtml.includes('$75.00') && auditHtml.includes('$50.00'));
+st().auditOpen = false; st().auditReport = null;
+
+// --- bilingual parity for every Phase 3 string ----------------------------
+const phase3Keys = [
+  'operations', 'staffSub', 'locked', 'lockedRoomHint', 'staffHousekeeper', 'staffReceptionist',
+  'staffMaintenanceTech', 'staffHire', 'staffFire', 'staffWage', 'staffOnStaff', 'staffEffectHousekeeper',
+  'staffEffectReceptionist', 'staffEffectMaintenanceTech', 'staffHiredToast', 'staffFiredToast',
+  'failAlreadyHired', 'failNoRole', 'auditPayroll', 'auditUtilities', 'floorTwoTitle', 'floorTwoDesc',
+  'floorTwoBuy', 'floorTwoUnlocked', 'floorTwoToast', 'failFloorTwoStars', 'failFloorTwoCash',
+  'failFloorTwoOwned', 'manageUpgrades', 'upgradeTitle', 'upgradeSub', 'upgradeSmartTv', 'upgradePremiumBed',
+  'upgradeLuxuryAc', 'upgradeDecorPackage', 'upgradeBuy', 'upgradeOwned', 'upgradeClose', 'upgradeRate',
+  'upgradeSat', 'upgradeBought', 'failUpgradeOwned', 'failUpgradeCash', 'failRoomLocked', 'autoCheckedIn'
+];
+
+st().lang = 'en';
+const missingPhase3En = phase3Keys.filter(key => H.t(key) === key);
+check('every Phase 3 key has English text', missingPhase3En.length === 0, missingPhase3En.join(','));
+st().lang = 'ar';
+const missingPhase3Ar = phase3Keys.filter(key => {
+  const value = H.t(key);
+  return value === key || !/[\u0600-\u06FF]/.test(value);
+});
+check('every Phase 3 key has Arabic text', missingPhase3Ar.length === 0, missingPhase3Ar.join(','));
+check('Arabic staff label', H.t('staffHousekeeper') === 'مدبرة الغرف', H.t('staffHousekeeper'));
+check('Arabic locked badge', H.t('locked') === 'مقفلة', H.t('locked'));
+check('Arabic payroll label', H.t('auditPayroll') === 'الرواتب', H.t('auditPayroll'));
+st().lang = 'en'; H.render();
+
+// --- persistence ----------------------------------------------------------
+reset();
+st().starRating = 4;
+st().balanceCents = 250000;
+M.hire('housekeeper');
+M.buyUpgrade('101', 'smartTv');
+M.unlockFloorTwo();
+H.save();
+const savedV3 = JSON.parse(store.get('sunsetBay.hotel.prototype.v1'));
+check('save is version 3 with staff and the unlock flag',
+  savedV3.version === 3 && savedV3.staff.length === 1 && savedV3.floorTwoUnlocked === true);
+st().staff.length = 0; st().floorTwoUnlocked = false; st().rooms = H.createState().rooms;
+check('load restores staff, upgrades and floor 2', H.load() === true && M.isHired('housekeeper') &&
+  st().floorTwoUnlocked === true && M.hasUpgrade(M.room('101'), 'smartTv') && M.enabledRooms().length === 8);
+
+reset();
+H.save();
+const v2Payload = JSON.parse(store.get('sunsetBay.hotel.prototype.v1'));
+v2Payload.version = 2;
+v2Payload.rooms = v2Payload.rooms.filter(room => !room.expansion);
+delete v2Payload.staff;
+delete v2Payload.floorTwoUnlocked;
+store.set('sunsetBay.hotel.prototype.v1', JSON.stringify(v2Payload));
+check('a version 2 save still loads', H.load() === true);
+check('a version 2 save gains the locked expansion wing', st().rooms.length === 8 && M.lockedRooms().length === 4,
+  st().rooms.length + '/' + M.lockedRooms().length);
+check('a version 2 save has no staff and no floor 2', st().staff.length === 0 && st().floorTwoUnlocked === false);
+check('a version 2 save is upgraded to version 3', st().version === 3, st().version);
 
 console.log('\nRESULT: ' + pass + ' passed, ' + fails.length + ' failed');
 if (fails.length) { fails.forEach(f => console.log('  - ' + f)); process.exit(1); }

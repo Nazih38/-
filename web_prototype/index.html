@@ -109,6 +109,24 @@
   .reviewline b{color:var(--text)}
   .starschip{color:var(--gold)}
 
+  /* ---------- phase 3: operations ---------- */
+  .ops{display:flex;flex-direction:column;gap:8px}
+  .op{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px;display:flex;flex-direction:column;gap:8px}
+  .ophead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .ophead b{font-size:14px}
+  .opmeta{font-size:11px;color:var(--muted);line-height:1.45}
+  .oprow{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+  .oprow .linkbtn{min-height:36px;font-size:12px}
+  .badge.hired{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.35);color:var(--green)}
+  .linkbtn.danger{color:var(--red);background:rgba(248,113,113,.10);border-color:rgba(248,113,113,.28)}
+  .room[data-status="locked"]{opacity:.55;background:var(--panel)}
+  .pill.locked{color:#0b0f14;background:#64748b}
+  .upgrow{align-items:center}
+  .upgrow > span{flex:1 1 auto;min-width:0;font-size:12px;line-height:1.4}
+  .upgrow > span b{color:var(--text);display:inline-block;margin-bottom:2px}
+  .upgrow .linkbtn{flex:0 0 auto}
+
   /* ---------- queue ---------- */
   .queue{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x mandatory}
   .queue::-webkit-scrollbar{height:0}
@@ -223,6 +241,14 @@
 
   <section>
     <div class="sechead">
+      <h2 id="opsTitle">Operations</h2>
+      <small id="opsSub"></small>
+    </div>
+    <div class="ops" id="opsList"></div>
+  </section>
+
+  <section>
+    <div class="sechead">
       <h2 id="queueTitle">Waiting guests</h2>
       <small id="queueSub"></small>
     </div>
@@ -273,6 +299,15 @@
   </div>
 </div>
 
+<div class="modal" id="upgradeModal" role="dialog" aria-modal="true" aria-labelledby="upgradeTitle">
+  <div class="sheet">
+    <h2 id="upgradeTitle">Room upgrades</h2>
+    <p class="sub" id="upgradeSub"></p>
+    <div class="rows" id="upgradeRows"></div>
+    <button class="btn ghost" id="upgradeClose" type="button">Close</button>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -295,6 +330,27 @@ const START_BALANCE_CENTS = 250000;
 const MAX_IN_HOUSE = 8;
 const MAX_ACTIVE = 6;
 const SPEEDS = [1, 2, 3, 0];   // 1x, 2x, 3x, Pause
+
+/* ---- Phase 3: upgrades, staff, floor 2, utilities ---- */
+const UPGRADE_CATALOG = [
+  { type: "smartTv",      priceCents: 25000, rateBonusCents: 1500, satBonus: 2 },
+  { type: "premiumBed",   priceCents: 40000, rateBonusCents: 3000, satBonus: 5 },
+  { type: "luxuryAc",     priceCents: 35000, rateBonusCents: 2200, satBonus: 3 },
+  { type: "decorPackage", priceCents: 30000, rateBonusCents: 1800, satBonus: 4 }
+];
+const STAFF_CATALOG = [
+  { role: "housekeeper",     wageCents: 6000 },
+  { role: "receptionist",    wageCents: 7500 },
+  { role: "maintenanceTech", wageCents: 7000 }
+];
+const HOUSEKEEPER_CLEAN_SCALE = 0.5;      // half the cleaning time
+const TECH_REPAIR_SCALE = 0.5;            // half the repair time
+const MAINTENANCE_TECH_CENTS = 10000;     // $100.00 call-out with a technician
+const RECEPTIONIST_PATIENCE_SCALE = 0.5;  // guests wait twice as long
+const FLOOR_TWO_COST_CENTS = 200000;      // $2,000.00
+const FLOOR_TWO_REQUIRED_STARS = 3.5;
+const UTILITY_BASE_CENTS = 4000;          // $40.00 floor, charged every audit
+const UTILITY_PER_OCCUPIED_CENTS = 1000;  // $10.00 per occupied room
 
 /* ---- Phase 2: profiles, channels, folios, lost & found, reviews ---- */
 const OTA_COMMISSION_RATE = 0.10;      // BookNow keeps 10% of room revenue
@@ -323,10 +379,15 @@ const EXTRA_KEYS = { minibar: "extrasMinibar", laundry: "extrasLaundry", breakfa
 const LOST_KEYS = { watch: "lostItemWatch", phone: "lostItemPhone", passport: "lostItemPassport", sunglasses: "lostItemSunglasses" };
 
 const ROOM_TEMPLATE = [
-  { number: "101", type: "single", capacity: 1, rateCents: 8900 },
-  { number: "102", type: "double", capacity: 2, rateCents: 13500 },
-  { number: "201", type: "double", capacity: 2, rateCents: 14900 },
-  { number: "202", type: "suite",  capacity: 4, rateCents: 24900 }
+  { number: "101", type: "single", capacity: 1, rateCents: 8900,  floor: 1 },
+  { number: "102", type: "double", capacity: 2, rateCents: 13500, floor: 1 },
+  { number: "201", type: "double", capacity: 2, rateCents: 14900, floor: 2 },
+  { number: "202", type: "suite",  capacity: 4, rateCents: 24900, floor: 2 },
+  // Floor 2 expansion wing: built locked, opened by the $2,000 expansion.
+  { number: "301", type: "double", capacity: 2, rateCents: 14900, floor: 2, expansion: true },
+  { number: "302", type: "double", capacity: 2, rateCents: 14900, floor: 2, expansion: true },
+  { number: "303", type: "suite",  capacity: 4, rateCents: 24900, floor: 2, expansion: true },
+  { number: "304", type: "suite",  capacity: 4, rateCents: 34900, floor: 2, expansion: true }
 ];
 
 const NAMES = [
@@ -444,7 +505,38 @@ const STRINGS = {
     auditAdr: "ADR",
     auditRevPar: "RevPAR",
     auditExtras: "Extras revenue",
-    auditCommission: "OTA commissions"
+    auditCommission: "OTA commissions",
+
+    operations: "Operations", staffSub: "{0}/{1} on staff",
+    locked: "Locked", lockedRoomHint: "Unlock floor 2 to sell this room.",
+    staffHousekeeper: "Housekeeper", staffReceptionist: "Receptionist", staffMaintenanceTech: "Maintenance Tech",
+    staffHire: "Hire", staffFire: "Dismiss", staffWage: "{0}/day", staffOnStaff: "On staff",
+    staffEffectHousekeeper: "Cleans rooms 50% faster and inspects them automatically.",
+    staffEffectReceptionist: "Guests wait twice as long; check-ins run themselves.",
+    staffEffectMaintenanceTech: "Repairs 50% faster for $100 instead of $150.",
+    staffHiredToast: "{0} joined the team.", staffFiredToast: "{0} was dismissed.",
+    failAlreadyHired: "That role is already on the payroll.", failNoRole: "Unknown staff role.",
+    auditPayroll: "Payroll", auditUtilities: "Utilities",
+    floorTwoTitle: "Floor 2 expansion",
+    floorTwoDesc: "Four more rooms for {0}. Requires a ★3.5 rating.",
+    floorTwoBuy: "Unlock floor 2 · {0}",
+    floorTwoUnlocked: "Floor 2 open · 8 rooms",
+    floorTwoToast: "Floor 2 opened: eight sellable rooms.",
+    failFloorTwoStars: "A ★3.5 rating is needed to open floor 2.",
+    failFloorTwoCash: "Not enough cash to open floor 2.",
+    failFloorTwoOwned: "Floor 2 is already open.",
+    manageUpgrades: "Upgrades",
+    upgradeTitle: "Room {0} upgrades",
+    upgradeSub: "Current nightly rate {0}. Upgrades are permanent.",
+    upgradeSmartTv: "Smart TV", upgradePremiumBed: "Premium bed",
+    upgradeLuxuryAc: "Luxury AC", upgradeDecorPackage: "Decor package",
+    upgradeBuy: "Buy", upgradeOwned: "Installed", upgradeClose: "Close",
+    upgradeRate: "+{0}/night", upgradeSat: "+{0} satisfaction",
+    upgradeBought: "{0} installed in room {1}.",
+    failUpgradeOwned: "Room {0} already has that upgrade.",
+    failUpgradeCash: "Not enough cash for {0}.",
+    failRoomLocked: "Room {0} is locked.",
+    autoCheckedIn: "The receptionist checked {0} into room {1}."
   },
   ar: {
     appTitle: "فندق سانسيت باي",
@@ -550,7 +642,38 @@ const STRINGS = {
     auditAdr: "متوسط سعر الغرفة (ADR)",
     auditRevPar: "الإيراد لكل غرفة متاحة (RevPAR)",
     auditExtras: "إيراد الإضافات",
-    auditCommission: "عمولات منصات الحجز"
+    auditCommission: "عمولات منصات الحجز",
+
+    operations: "العمليات", staffSub: "{0}/{1} موظفين",
+    locked: "مقفلة", lockedRoomHint: "افتح الطابق الثاني لبيع هذه الغرفة.",
+    staffHousekeeper: "مدبرة الغرف", staffReceptionist: "موظف الاستقبال", staffMaintenanceTech: "فني الصيانة",
+    staffHire: "توظيف", staffFire: "إقالة", staffWage: "{0} يوميًا", staffOnStaff: "على رأس العمل",
+    staffEffectHousekeeper: "تنظّف الغرف أسرع بنسبة 50% وتفحصها تلقائيًا.",
+    staffEffectReceptionist: "ينتظر الضيوف ضعف المدة، ويتم تسجيل الوصول تلقائيًا.",
+    staffEffectMaintenanceTech: "صيانة أسرع بنسبة 50% وبتكلفة 100 دولار بدل 150.",
+    staffHiredToast: "انضم {0} إلى الفريق.", staffFiredToast: "تمت إقالة {0}.",
+    failAlreadyHired: "هذه الوظيفة مشغولة بالفعل.", failNoRole: "وظيفة غير معروفة.",
+    auditPayroll: "الرواتب", auditUtilities: "المرافق",
+    floorTwoTitle: "توسعة الطابق الثاني",
+    floorTwoDesc: "أربع غرف إضافية مقابل {0}. تتطلب تقييم ★3.5.",
+    floorTwoBuy: "فتح الطابق الثاني · {0}",
+    floorTwoUnlocked: "الطابق الثاني مفتوح · 8 غرف",
+    floorTwoToast: "تم فتح الطابق الثاني: ثماني غرف قابلة للبيع.",
+    failFloorTwoStars: "تحتاج إلى تقييم ★3.5 لفتح الطابق الثاني.",
+    failFloorTwoCash: "لا يوجد مال كافٍ لفتح الطابق الثاني.",
+    failFloorTwoOwned: "الطابق الثاني مفتوح بالفعل.",
+    manageUpgrades: "ترقيات",
+    upgradeTitle: "ترقيات الغرفة {0}",
+    upgradeSub: "السعر الليلي الحالي {0}. الترقيات دائمة.",
+    upgradeSmartTv: "تلفاز ذكي", upgradePremiumBed: "سرير فاخر",
+    upgradeLuxuryAc: "تكييف فاخر", upgradeDecorPackage: "حزمة ديكور",
+    upgradeBuy: "شراء", upgradeOwned: "مثبّت", upgradeClose: "إغلاق",
+    upgradeRate: "+{0} لليلة", upgradeSat: "+{0} رضا",
+    upgradeBought: "تم تثبيت {0} في الغرفة {1}.",
+    failUpgradeOwned: "الغرفة {0} لديها هذه الترقية بالفعل.",
+    failUpgradeCash: "لا يوجد مال كافٍ ({0}).",
+    failRoomLocked: "الغرفة {0} مقفلة.",
+    autoCheckedIn: "سجّل موظف الاستقبال وصول {0} إلى الغرفة {1}."
   }
 };
 
@@ -581,6 +704,11 @@ function clock(day, hour, minute) {
   return String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
 }
 
+/* "smartTv" -> "SmartTv": the catalogues use one camelCase key per entry. */
+function cap(value) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 /* --------------------------------------------------------------- state ---- */
 function freshRooms() {
   return ROOM_TEMPLATE.map((room, index) => ({
@@ -589,6 +717,10 @@ function freshRooms() {
     type: room.type,
     capacity: room.capacity,
     rateCents: room.rateCents,
+    floor: room.floor,
+    expansion: !!room.expansion,
+    enabled: !room.expansion,
+    upgrades: [],
     status: "vacant",
     guestId: null,
     taskLeftMs: 0,
@@ -603,7 +735,7 @@ function freshRooms() {
 
 function createState() {
   return {
-    version: 2,
+    version: 3,
     day: 1, hour: 8, minute: 0,
     speed: 1,
     lastSpeed: 1,
@@ -611,7 +743,8 @@ function createState() {
     balanceCents: START_BALANCE_CENTS,
     rooms: freshRooms(),
     guests: [],
-    audit: { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0 },
+    audit: { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0,
+      payrollCents: 0, utilitiesCents: 0 },
     auditOpen: false,
     auditReport: null,
     log: [],
@@ -624,12 +757,14 @@ function createState() {
     blacklist: [],
     folios: [],
     nextLostItemId: 1,
-    nextReviewId: 1
+    nextReviewId: 1,
+    staff: [],
+    floorTwoUnlocked: false
   };
 }
 
 let state = createState();
-let selected = { guestId: null, roomId: null };
+let selected = { guestId: null, roomId: null, upgradeRoomId: null };
 let lastFrame = 0;
 let saveTimer = 0;
 let lastSignature = "";
@@ -641,17 +776,148 @@ const Model = {
   staying() { return state.guests.filter(g => g.state === "staying"); },
   guest(id) { return state.guests.find(g => g.id === id) || null; },
   room(id) { return state.rooms.find(r => r.id === id) || null; },
-  occupied() { return state.rooms.filter(r => r.status === "occupied").length; },
-  vacant() { return state.rooms.filter(r => r.status === "vacant").length; },
+  occupied() { return state.rooms.filter(r => r.enabled && r.status === "occupied").length; },
+  vacant() { return state.rooms.filter(r => r.enabled && r.status === "vacant").length; },
+  enabledRooms() { return state.rooms.filter(r => r.enabled); },
+  lockedRooms() { return state.rooms.filter(r => !r.enabled); },
   activeGuests() { return state.guests.filter(g => g.state !== "out").length; },
   averageRate() {
-    return Math.round(state.rooms.reduce((sum, r) => sum + r.rateCents, 0) / state.rooms.length);
+    const rooms = Model.enabledRooms();
+    if (!rooms.length) return 0;
+    return Math.round(rooms.reduce((sum, r) => sum + Model.roomRate(r), 0) / rooms.length);
   },
   canSpawn() {
     return Model.vacant() > 0 && Model.staying().length < MAX_IN_HOUSE && Model.activeGuests() < MAX_ACTIVE;
   },
 
-  sellable() { return state.rooms.filter(r => r.status !== "repair").length; },
+  sellable() { return state.rooms.filter(r => r.enabled && r.status !== "repair").length; },
+
+  /* ---- Phase 3: room upgrades ---- */
+  upgradeDef(type) { return UPGRADE_CATALOG.find(entry => entry.type === type) || null; },
+  upgradeKey(type) { return "upgrade" + cap(type); },
+  hasUpgrade(room, type) { return !!room && (room.upgrades || []).indexOf(type) >= 0; },
+  upgradeRateBonus(room) {
+    if (!room) return 0;
+    return (room.upgrades || []).reduce((sum, type) => {
+      const def = Model.upgradeDef(type);
+      return sum + (def ? def.rateBonusCents : 0);
+    }, 0);
+  },
+  upgradeSatBonus(room) {
+    if (!room) return 0;
+    return (room.upgrades || []).reduce((sum, type) => {
+      const def = Model.upgradeDef(type);
+      return sum + (def ? def.satBonus : 0);
+    }, 0);
+  },
+  /* Base rate is saved; the upgrade lift is added here so every sale uses it. */
+  roomRate(room) { return room ? room.rateCents + Model.upgradeRateBonus(room) : 0; },
+
+  buyUpgrade(roomId, type) {
+    const room = Model.room(roomId);
+    const def = Model.upgradeDef(type);
+
+    if (!room) return { ok: false, reason: "failNoRoom", args: [] };
+    if (!room.enabled) return { ok: false, reason: "failRoomLocked", args: [room.number] };
+    if (!def) return { ok: false, reason: "failUpgradeOwned", args: [roomId] };
+    if (Model.hasUpgrade(room, type)) return { ok: false, reason: "failUpgradeOwned", args: [room.number] };
+    if (state.balanceCents < def.priceCents) {
+      return { ok: false, reason: "failUpgradeCash", args: [money(def.priceCents)] };
+    }
+
+    state.balanceCents -= def.priceCents;
+    room.upgrades.push(type);
+    Model.pushLog(t("upgradeBought", t(Model.upgradeKey(type)), room.number));
+    return { ok: true, priceCents: def.priceCents };
+  },
+
+  /* ---- Phase 3: staff ---- */
+  staffDef(role) { return STAFF_CATALOG.find(entry => entry.role === role) || null; },
+  staffKey(role) { return "staff" + cap(role); },
+  staff(role) { return state.staff.find(entry => entry.role === role) || null; },
+  isHired(role) { return state.staff.some(entry => entry.role === role); },
+
+  hire(role) {
+    const def = Model.staffDef(role);
+    if (!def) return { ok: false, reason: "failNoRole", args: [] };
+    if (Model.isHired(role)) return { ok: false, reason: "failAlreadyHired", args: [] };
+
+    state.staff.push({ role: role, hiredDay: state.day, wageCents: def.wageCents });
+    Model.pushLog(t("staffHiredToast", t(Model.staffKey(role))));
+    return { ok: true };
+  },
+
+  fire(role) {
+    if (!Model.isHired(role)) return { ok: false, reason: "failNoRole", args: [] };
+
+    state.staff = state.staff.filter(entry => entry.role !== role);
+    Model.pushLog(t("staffFiredToast", t(Model.staffKey(role))));
+    return { ok: true };
+  },
+
+  payrollTotal() { return state.staff.reduce((sum, entry) => sum + entry.wageCents, 0); },
+
+  /* ---- Phase 3: operating effects ---- */
+  cleaningMs() { return Math.round(CLEAN_MS * (Model.isHired("housekeeper") ? HOUSEKEEPER_CLEAN_SCALE : 1)); },
+  repairMs() { return Math.round(REPAIR_MS * (Model.isHired("maintenanceTech") ? TECH_REPAIR_SCALE : 1)); },
+  maintenanceCost() { return Model.isHired("maintenanceTech") ? MAINTENANCE_TECH_CENTS : MAINTENANCE_CENTS; },
+  patienceScale() { return Model.isHired("receptionist") ? RECEPTIONIST_PATIENCE_SCALE : 1; },
+
+  /* Flat floor plus a per-occupied-room charge, billed at the 03:00 audit. */
+  pendingUtilities() { return UTILITY_BASE_CENTS + UTILITY_PER_OCCUPIED_CENTS * Model.occupied(); },
+
+  /* Mandatory costs never overdraw the balance; they take what is there. */
+  chargeUpTo(amount) {
+    const paid = Math.max(0, Math.min(amount, state.balanceCents));
+    state.balanceCents -= paid;
+    return paid;
+  },
+
+  canUnlockFloorTwo() {
+    if (state.floorTwoUnlocked) return false;
+    if (Model.lockedRooms().length === 0) return false;
+    return state.starRating >= FLOOR_TWO_REQUIRED_STARS;
+  },
+
+  unlockFloorTwo() {
+    if (state.floorTwoUnlocked) return { ok: false, reason: "failFloorTwoOwned", args: [] };
+    if (state.starRating < FLOOR_TWO_REQUIRED_STARS) {
+      return { ok: false, reason: "failFloorTwoStars", args: [FLOOR_TWO_REQUIRED_STARS.toFixed(1)] };
+    }
+    if (state.balanceCents < FLOOR_TWO_COST_CENTS) {
+      return { ok: false, reason: "failFloorTwoCash", args: [money(FLOOR_TWO_COST_CENTS)] };
+    }
+
+    state.balanceCents -= FLOOR_TWO_COST_CENTS;
+    state.floorTwoUnlocked = true;
+    for (const room of state.rooms) {
+      if (room.expansion) room.enabled = true;
+    }
+
+    Model.pushLog(t("floorTwoToast"));
+    return { ok: true };
+  },
+
+  /* Receptionist automation: every waiting guest the desk can legally take is
+     checked in through the normal rules, once per in-game hour. */
+  processFrontDesk() {
+    if (!Model.isHired("receptionist")) return 0;
+
+    let checkedIn = 0;
+    for (const guest of Model.waiting().slice()) {
+      const room = state.rooms.find(entry => entry.enabled && entry.status === "vacant" &&
+        Model.validate(guest.id, entry.id).ok);
+      if (!room) continue;
+
+      const result = Model.checkIn(guest.id, room.id);
+      if (!result.ok) continue;
+
+      checkedIn += 1;
+      Model.pushLog(t("autoCheckedIn", Model.name(guest), room.number));
+    }
+
+    return checkedIn;
+  },
 
   prefKey(preference) { return PREF_KEYS[preference] || PREF_KEYS.none; },
   channelKey(channel) { return CHANNEL_KEYS[channel] || CHANNEL_KEYS.walkIn; },
@@ -933,12 +1199,13 @@ const Model = {
     if (!room) return { ok: false, reason: "failNoRoom", args: [] };
     if (Model.isBlacklisted(guest)) return { ok: false, reason: "failBlacklisted", args: [] };
     if (guest.state !== "waiting") return { ok: false, reason: "failGuestGone", args: [] };
+    if (!room.enabled) return { ok: false, reason: "failRoomLocked", args: [room.number] };
     if (room.status !== "vacant") return { ok: false, reason: "failRoomBusy", args: [] };
     if (room.capacity < guest.party) {
       return { ok: false, reason: "failParty", args: [room.number, room.capacity, guest.party] };
     }
 
-    const total = room.rateCents * guest.nights;
+    const total = Model.roomRate(room) * guest.nights;
     if (guest.budgetCents < total) return { ok: false, reason: "failBudget", args: [money(total)] };
 
     return { ok: true, total: total };
@@ -962,6 +1229,12 @@ const Model = {
     }
     if (guest.roomWasInspected) {
       guest.satisfaction = Model.clampSatisfaction(guest.satisfaction + INSPECTION_BONUS);
+    }
+
+    // Permanent room upgrades are felt on arrival, so reviews and the star rating see them.
+    const upgradeBonus = Model.upgradeSatBonus(room);
+    if (upgradeBonus > 0) {
+      guest.satisfaction = Model.clampSatisfaction(guest.satisfaction + upgradeBonus);
     }
 
     // OTA bookings pay 10% of the room charge at check-in, reported as its own P&L line.
@@ -997,8 +1270,8 @@ const Model = {
       if (!guest) {
         room.status = "dirty";
         room.guestId = null;
-        room.taskLeftMs = CLEAN_MS;
-        room.taskTotalMs = CLEAN_MS;
+        room.taskLeftMs = Model.cleaningMs();
+        room.taskTotalMs = Model.cleaningMs();
         continue;
       }
 
@@ -1018,8 +1291,8 @@ const Model = {
         guest.state = "out";
         room.guestId = null;
         room.status = "dirty";
-        room.taskLeftMs = CLEAN_MS;
-        room.taskTotalMs = CLEAN_MS;
+        room.taskLeftMs = Model.cleaningMs();
+        room.taskTotalMs = Model.cleaningMs();
         Model.pushLog(t("checkoutNotice", Model.name(guest), room.number));
         Model.pushLog(t("cleanQueued", room.number));
       }
@@ -1035,19 +1308,20 @@ const Model = {
       return { ok: false, reason: "failRoomBusy", args: [] };
     }
 
-    if (state.balanceCents < MAINTENANCE_CENTS) {
-      return { ok: false, reason: "repairUnaffordable", args: [money(MAINTENANCE_CENTS)] };
+    const calloutCents = Model.maintenanceCost();
+    if (state.balanceCents < calloutCents) {
+      return { ok: false, reason: "repairUnaffordable", args: [money(calloutCents)] };
     }
 
-    state.balanceCents -= MAINTENANCE_CENTS;
-    state.audit.maintenanceCents += MAINTENANCE_CENTS;
+    state.balanceCents -= calloutCents;
+    state.audit.maintenanceCents += calloutCents;
     room.status = "repair";
     room.guestId = null;
     room.inspected = false;
-    room.taskLeftMs = REPAIR_MS;
-    room.taskTotalMs = REPAIR_MS;
+    room.taskLeftMs = Model.repairMs();
+    room.taskTotalMs = Model.repairMs();
 
-    Model.pushLog(t("repairQueued", room.number, money(MAINTENANCE_CENTS)));
+    Model.pushLog(t("repairQueued", room.number, money(calloutCents)));
     return { ok: true };
   },
 
@@ -1068,8 +1342,19 @@ const Model = {
   },
 
   runAudit() {
+    // Operating costs are booked before the report is built, so the night audit
+    // shows a complete P&L: utilities (base + per occupied room) then payroll.
+    const utilitiesCents = Model.chargeUpTo(Model.pendingUtilities());
+    state.audit.utilitiesCents = (state.audit.utilitiesCents || 0) + utilitiesCents;
+
+    let payrollCents = 0;
+    for (const employee of state.staff) {
+      payrollCents += Model.chargeUpTo(employee.wageCents);
+    }
+    state.audit.payrollCents = (state.audit.payrollCents || 0) + payrollCents;
+
     const occupied = Model.occupied();
-    const total = state.rooms.length;
+    const total = Model.enabledRooms().length;
     const sellable = Model.sellable();
     const revenueCents = state.audit.revenueCents;
     const extrasCents = state.audit.extrasCents;
@@ -1089,9 +1374,11 @@ const Model = {
       extrasCents: extrasCents,
       commissionCents: commissionCents,
       maintenanceCents: maintenanceCents,
+      payrollCents: payrollCents,
+      utilitiesCents: utilitiesCents,
       adrCents: roomNights > 0 ? Math.round(revenueCents / roomNights) : 0,
       revParCents: sellable > 0 ? Math.round(revenueCents / sellable) : 0,
-      netCents: revenueCents + extrasCents - maintenanceCents - commissionCents
+      netCents: revenueCents + extrasCents - maintenanceCents - commissionCents - payrollCents - utilitiesCents
     };
 
     state.audit.roomNights = 0;
@@ -1099,6 +1386,8 @@ const Model = {
     state.audit.extrasCents = 0;
     state.audit.commissionCents = 0;
     state.audit.maintenanceCents = 0;
+    state.audit.payrollCents = 0;
+    state.audit.utilitiesCents = 0;
     state.auditReport = report;
     state.auditOpen = true;
     state.lastSpeed = state.speed === 0 ? 1 : state.speed;
@@ -1123,6 +1412,12 @@ const Model = {
         room.status = "vacant";
         room.taskTotalMs = 0;
 
+        // A housekeeper does the supervisor's walk-through as well.
+        if (wasDirty && Model.isHired("housekeeper")) {
+          room.inspected = true;
+          Model.pushLog(t("inspectedToast", room.number));
+        }
+
         // Turning the room over is the moment something left behind can surface.
         if (wasDirty) Model.addLostItem(room);
       }
@@ -1131,7 +1426,7 @@ const Model = {
     // Waiting guests lose patience while the game is running.
     if (!state.auditOpen && state.speed > 0) {
       for (const guest of Model.waiting()) {
-        guest.patienceLeftMs = Math.max(0, guest.patienceLeftMs - dtMs);
+        guest.patienceLeftMs = Math.max(0, guest.patienceLeftMs - dtMs * Model.patienceScale());
         if (guest.patienceLeftMs === 0) {
           guest.state = "out";
           Model.pushLog(t("guestLeft", Model.name(guest)));
@@ -1173,6 +1468,8 @@ const Model = {
 
         // Incidentals accrue hourly, before the 11:00 check-out settles them.
         Model.processHourlyExtras();
+        // A receptionist works the queue on her own, once per in-game hour.
+        Model.processFrontDesk();
         if (state.hour === 11) Model.checkoutDue();
         if (state.hour === 3) Model.runAudit();
         if (state.auditOpen) break;
@@ -1205,7 +1502,9 @@ function save() {
       blacklist: state.blacklist,
       folios: state.folios,
       nextLostItemId: state.nextLostItemId,
-      nextReviewId: state.nextReviewId
+      nextReviewId: state.nextReviewId,
+      staff: state.staff,
+      floorTwoUnlocked: state.floorTwoUnlocked
     });
     localStorage.setItem(SAVE_KEY, payload);
     return true;
@@ -1222,25 +1521,52 @@ function load() {
   try {
     const data = JSON.parse(raw);
 
-    // Version 1 saves predate the profile, folio and audit KPI fields; they load with
-    // clean defaults instead of being thrown away.
-    if (!data || (data.version !== 1 && data.version !== 2)) return false;
-    if (!Array.isArray(data.rooms) || data.rooms.length !== 4) return false;
+    // Version 1 and 2 saves predate upgrades, staff and the expansion wing; they load
+    // with clean defaults instead of being thrown away.
+    if (!data || (data.version !== 1 && data.version !== 2 && data.version !== 3)) return false;
+    if (!Array.isArray(data.rooms) || (data.rooms.length !== 4 && data.rooms.length !== 8)) return false;
 
     state = Object.assign(createState(), data);
-    state.version = 2;
+    state.version = 3;
+    state.floorTwoUnlocked = data.floorTwoUnlocked === true;
 
     state.audit = Object.assign(
-      { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0 },
+      { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0,
+        payrollCents: 0, utilitiesCents: 0 },
       state.audit || {});
 
+    state.staff = Array.isArray(state.staff)
+      ? state.staff
+        .filter(entry => entry && Model.staffDef(entry.role))
+        .map(entry => ({
+          role: entry.role,
+          hiredDay: entry.hiredDay > 0 ? entry.hiredDay : 1,
+          wageCents: entry.wageCents > 0 ? entry.wageCents : Model.staffDef(entry.role).wageCents
+        }))
+      : [];
+
+    // Rebuild from the current template so an old four-room save still gains the
+    // locked expansion wing, and the unlock flag alone decides what is sellable.
     const blankRooms = freshRooms();
-    state.rooms = state.rooms.map((room, index) => Object.assign(blankRooms[index], room, {
-      inspected: !!room.inspected,
-      lastGuestId: room.lastGuestId || null,
-      lastGuestNameEn: room.lastGuestNameEn || "",
-      lastGuestNameAr: room.lastGuestNameAr || ""
-    }));
+    state.rooms = blankRooms.map(blank => {
+      const saved = data.rooms.find(room => room && room.id === blank.id);
+      if (!saved) return blank;
+
+      return Object.assign({}, blank, saved, {
+        floor: blank.floor,
+        expansion: blank.expansion,
+        enabled: blank.expansion ? state.floorTwoUnlocked : true,
+        upgrades: Array.isArray(saved.upgrades)
+          ? saved.upgrades.filter(type => !!Model.upgradeDef(type))
+          : [],
+        inspected: !!saved.inspected,
+        lastGuestId: saved.lastGuestId || null,
+        lastGuestNameEn: saved.lastGuestNameEn || "",
+        lastGuestNameAr: saved.lastGuestNameAr || "",
+        taskLeftMs: saved.taskLeftMs || 0,
+        taskTotalMs: saved.taskTotalMs || 0
+      });
+    });
 
     state.guests = (state.guests || []).map(guest => Object.assign({
       isVip: false,
@@ -1285,6 +1611,9 @@ const el = {
   speedSeg: $("speedSeg"), langBtn: $("langBtn"), newBtn: $("newBtn"), brandSub: $("brandSub"),
   auditModal: $("auditModal"), auditTitle: $("auditTitle"), auditSub: $("auditSub"),
   auditRows: $("auditRows"), auditOk: $("auditOk"),
+  opsTitle: $("opsTitle"), opsSub: $("opsSub"), opsList: $("opsList"),
+  upgradeModal: $("upgradeModal"), upgradeTitle: $("upgradeTitle"), upgradeSub: $("upgradeSub"),
+  upgradeRows: $("upgradeRows"), upgradeClose: $("upgradeClose"),
   toast: $("toast")
 };
 
@@ -1302,10 +1631,27 @@ function statusLabel(status) {
 }
 
 function roomCard(room) {
+  if (!room.enabled) {
+    return '<article class="room" data-status="locked" aria-label="' + t("locked") + " " + room.number + '">' +
+      '<div class="roomtop">' +
+        '<span class="roomno">' + room.number + "</span>" +
+        '<span class="pill locked">' + t("locked") + "</span>" +
+      "</div>" +
+      '<div class="roommeta">' +
+        "<span>" + t(room.type) + "</span>" +
+        "<span>" + t("sleeps", room.capacity) + "</span>" +
+        "<span>" + t("perNight", money(room.rateCents)) + "</span>" +
+      "</div>" +
+      '<div class="roomguest">' + t("lockedRoomHint") + "</div>" +
+      '<div class="roomfoot"></div>' +
+    "</article>";
+  }
+
   const selectedAttr = selected.roomId === room.id ? "true" : "false";
   const guest = room.guestId ? Model.guest(room.guestId) : null;
   const canRepair = (room.status === "vacant" || room.status === "dirty");
   const folioCents = guest ? Model.folioTotal(guest.id) : 0;
+  const upgradeCount = (room.upgrades || []).length;
 
   const cleanBtn = room.status === "dirty"
     ? '<button class="linkbtn" type="button" data-action="quickclean" data-room="' + room.id + '">' +
@@ -1313,7 +1659,11 @@ function roomCard(room) {
     : "";
   const repairBtn = canRepair
     ? '<button class="linkbtn" type="button" data-action="repair" data-room="' + room.id + '">' +
-      t("requestRepair", money(MAINTENANCE_CENTS)) + "</button>"
+      t("requestRepair", money(Model.maintenanceCost())) + "</button>"
+    : "";
+  const upgradeBtn = room.status !== "occupied"
+    ? '<button class="linkbtn" type="button" data-action="upgrades" data-room="' + room.id + '">' +
+      t("manageUpgrades") + (upgradeCount ? " " + upgradeCount + "/" + UPGRADE_CATALOG.length : "") + "</button>"
     : "";
   const inspectBtn = room.status === "vacant" && !room.inspected
     ? '<button class="linkbtn" type="button" data-action="inspect" data-room="' + room.id + '">' +
@@ -1334,7 +1684,7 @@ function roomCard(room) {
     foot = '<div class="bar" style="flex:1 1 auto"><i style="width:' + percent + '%"></i></div>' +
            '<span class="tiny">' + label + "</span>" + cleanBtn;
   } else {
-    foot = cleanBtn + inspectBtn + repairBtn;
+    foot = cleanBtn + inspectBtn + repairBtn + upgradeBtn;
   }
 
   return '' +
@@ -1348,7 +1698,7 @@ function roomCard(room) {
       '<div class="roommeta">' +
         "<span>" + t(room.type) + "</span>" +
         "<span>" + t("sleeps", room.capacity) + "</span>" +
-        "<span>" + t("perNight", money(room.rateCents)) + "</span>" +
+        "<span>" + t("perNight", money(Model.roomRate(room))) + "</span>" +
         inspectedBadge +
       "</div>" +
       '<div class="roomguest">' + (guest ? t("guestStaying", Model.name(guest), nightsPhrase(guest.nights)) : "&nbsp;") + "</div>" +
@@ -1395,7 +1745,7 @@ function render() {
   el.statDay.textContent = t("day") + " " + state.day;
   el.statClock.textContent = clock(state.day, state.hour, state.minute);
   el.statMoney.textContent = money(state.balanceCents);
-  el.statRooms.textContent = Model.occupied() + "/" + state.rooms.length;
+  el.statRooms.textContent = Model.occupied() + "/" + Model.enabledRooms().length;
   el.starChip.textContent = t("starsChip", "\u2066" + state.starRating.toFixed(1) + "\u2069");
 
   el.lblDay.textContent = t("day");
@@ -1423,6 +1773,8 @@ function render() {
 
   renderFound();
   renderReviews();
+  renderOperations();
+  renderUpgradeModal();
   renderSpeed();
   renderSelection();
   renderAudit();
@@ -1436,8 +1788,10 @@ function signature() {
   return [
     state.day, state.hour, state.minute, state.balanceCents, state.lang, state.speed,
     state.auditOpen ? 1 : 0, selected.guestId || "", selected.roomId || "",
-    state.rooms.map(r => r.id + r.status + (r.guestId || "") + (r.inspected ? "i" : "") +
-      Math.ceil(r.taskLeftMs / 1000)).join(","),
+    state.rooms.map(r => r.id + r.status + (r.enabled ? "e" : "l") + (r.guestId || "") +
+      (r.inspected ? "i" : "") + (r.upgrades || []).join("+") + Math.ceil(r.taskLeftMs / 1000)).join(","),
+    state.staff.map(s => s.role).join(",") + "|" + (state.floorTwoUnlocked ? 1 : 0) +
+      "|" + (selected.upgradeRoomId || ""),
     state.guests.map(g => g.id + g.state + g.channel + g.preference +
       Math.ceil(g.patienceLeftMs / 1000)).join(","),
     state.folios.map(f => f.guestId + f.charges.length).join(","),
@@ -1481,6 +1835,64 @@ function renderReviews() {
         " · " + t(review.commentKey) + "</span>" +
       "</div>").join("")
     : '<div class="reviewline"><span>' + t("reviewsEmpty") + "</span></div>";
+}
+
+function renderOperations() {
+  el.opsTitle.textContent = t("operations");
+  el.opsSub.textContent = t("staffSub", state.staff.length, STAFF_CATALOG.length);
+
+  const staffRows = STAFF_CATALOG.map(def => {
+    const hired = Model.isHired(def.role);
+
+    return '<div class="op">' +
+      '<div class="ophead"><b>' + t(Model.staffKey(def.role)) + "</b>" +
+        '<span class="chip">' + t("staffWage", money(def.wageCents)) + "</span></div>" +
+      '<div class="opmeta">' + t("staffEffect" + cap(def.role)) + "</div>" +
+      '<div class="oprow">' +
+        (hired ? '<span class="badge hired">' + t("staffOnStaff") + "</span>" : "") +
+        '<button class="linkbtn' + (hired ? " danger" : "") + '" type="button" data-action="' +
+          (hired ? "fire" : "hire") + '" data-role="' + def.role + '">' +
+          (hired ? t("staffFire") : t("staffHire")) + "</button>" +
+      "</div></div>";
+  }).join("");
+
+  const unlocked = state.floorTwoUnlocked;
+  const canBuy = Model.canUnlockFloorTwo();
+  const floorCard = '<div class="op">' +
+    '<div class="ophead"><b>' + t("floorTwoTitle") + "</b>" +
+      '<span class="chip">' + (unlocked ? t("floorTwoUnlocked") : money(FLOOR_TWO_COST_CENTS)) + "</span></div>" +
+    '<div class="opmeta">' + t("floorTwoDesc", FLOOR_TWO_REQUIRED_STARS.toFixed(1)) + "</div>" +
+    '<div class="oprow"><button class="linkbtn" type="button" data-action="unlock-floor"' +
+      (canBuy ? "" : " disabled") + ">" +
+      (unlocked ? t("floorTwoUnlocked") : t("floorTwoBuy", money(FLOOR_TWO_COST_CENTS))) + "</button></div>" +
+    "</div>";
+
+  el.opsList.innerHTML = staffRows + floorCard;
+}
+
+function renderUpgradeModal() {
+  const room = selected.upgradeRoomId ? Model.room(selected.upgradeRoomId) : null;
+  el.upgradeModal.dataset.open = room ? "true" : "false";
+  if (!room) return;
+
+  el.upgradeTitle.textContent = t("upgradeTitle", room.number);
+  el.upgradeSub.textContent = t("upgradeSub", money(Model.roomRate(room)));
+
+  el.upgradeRows.innerHTML = UPGRADE_CATALOG.map(def => {
+    const owned = Model.hasUpgrade(room, def.type);
+    const affordable = state.balanceCents >= def.priceCents;
+
+    return '<div class="row upgrow">' +
+      "<span><b>" + t(Model.upgradeKey(def.type)) + "</b><br>" +
+        t("upgradeRate", money(def.rateBonusCents)) + " · " + t("upgradeSat", def.satBonus) + "</span>" +
+      '<b class="money">' + (owned ? t("upgradeOwned") : money(def.priceCents)) + "</b>" +
+      (owned ? "" : '<button class="linkbtn" type="button" data-action="buy-upgrade" data-room="' +
+        room.id + '" data-upgrade="' + def.type + '"' + (affordable ? "" : " disabled") + ">" +
+        t("upgradeBuy") + "</button>") +
+      "</div>";
+  }).join("");
+
+  el.upgradeClose.textContent = t("upgradeClose");
 }
 
 function renderSpeed() {
@@ -1529,7 +1941,11 @@ function renderAudit() {
   const extras = report.extrasCents || 0;
   const commission = report.commissionCents || 0;
   const maintenance = report.maintenanceCents || 0;
-  const net = report.netCents == null ? revenue + extras - maintenance - commission : report.netCents;
+  const payroll = report.payrollCents || 0;
+  const utilities = report.utilitiesCents || 0;
+  const net = report.netCents == null
+    ? revenue + extras - maintenance - commission - payroll - utilities
+    : report.netCents;
   const sellable = report.sellableRooms == null ? report.total : report.sellableRooms;
   const pct = report.occupancyPct == null
     ? (sellable ? Math.round((report.occupied / sellable) * 100) : 0)
@@ -1547,6 +1963,8 @@ function renderAudit() {
     [t("auditExtras"), money(extras), extras > 0 ? "var(--gold)" : null],
     [t("auditCommission"), "-" + money(commission)],
     [t("auditMaintenance"), "-" + money(maintenance)],
+    [t("auditPayroll"), "-" + money(payroll)],
+    [t("auditUtilities"), "-" + money(utilities)],
     [t("auditNet"), money(net), net < 0 ? "var(--red)" : "var(--green)"],
     [t("auditGuests"), String(report.guestsInHouse)]
   ].map(row => '<div class="row"><span>' + row[0] + "</span><b" +
@@ -1660,6 +2078,68 @@ function doInspect(roomId) {
   render();
 }
 
+function openUpgrades(roomId) {
+  const room = Model.room(roomId);
+  if (!room) return;
+  if (!room.enabled) { toast(t("failRoomLocked", roomId), "bad"); return; }
+
+  selected.upgradeRoomId = roomId;
+  save();
+  render();
+}
+
+function doBuyUpgrade(roomId, type) {
+  const result = Model.buyUpgrade(roomId, type);
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  render();
+  toast(t("upgradeBought", t(Model.upgradeKey(type)), roomId), "good");
+}
+
+function doHire(role) {
+  const result = Model.hire(role);
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  render();
+  toast(t("staffHiredToast", t(Model.staffKey(role))), "good");
+}
+
+function doFire(role) {
+  const result = Model.fire(role);
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  render();
+  toast(t("staffFiredToast", t(Model.staffKey(role))), "bad");
+}
+
+function doUnlockFloorTwo() {
+  const result = Model.unlockFloorTwo();
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  render();
+  toast(t("floorTwoToast"), "good");
+}
+
 function doReturnItem(itemId) {
   const item = state.lostItems.find(entry => entry.id === itemId);
   const label = item ? t(Model.lostKey(item.type)) : "";
@@ -1726,6 +2206,11 @@ document.addEventListener("click", event => {
   else if (action === "quickclean") { event.stopPropagation(); doQuickClean(target.dataset.room); }
   else if (action === "inspect") { event.stopPropagation(); doInspect(target.dataset.room); }
   else if (action === "return-item") { event.stopPropagation(); doReturnItem(target.dataset.item); }
+  else if (action === "upgrades") { event.stopPropagation(); openUpgrades(target.dataset.room); }
+  else if (action === "buy-upgrade") { event.stopPropagation(); doBuyUpgrade(target.dataset.room, target.dataset.upgrade); }
+  else if (action === "hire") doHire(target.dataset.role);
+  else if (action === "fire") doFire(target.dataset.role);
+  else if (action === "unlock-floor") doUnlockFloorTwo();
   else if (action === "speed") setSpeed(Number(target.dataset.speed));
 });
 
@@ -1748,6 +2233,10 @@ el.blacklistBtn.addEventListener("click", doBlacklist);
 el.langBtn.addEventListener("click", toggleLanguage);
 el.newBtn.addEventListener("click", newGame);
 el.auditOk.addEventListener("click", dismissAudit);
+el.upgradeClose.addEventListener("click", () => {
+  selected.upgradeRoomId = null;
+  render();
+});
 
 document.addEventListener("pointerdown", () => {
   pointerActive = true;
@@ -1817,7 +2306,10 @@ window.HotelProto = {
   save, load, render, createState, money, t, pickGuest, pickRoom,
   constants: {
     OTA_COMMISSION_RATE, VIP_BUDGET_MULTIPLIER, MAX_EXTRAS_PER_STAY, REVIEW_WINDOW,
-    LOST_ITEM_TIP_CENTS, INSPECTION_BONUS, EXTRA_CATALOG, PREFERENCES, LOST_ITEM_TYPES
+    LOST_ITEM_TIP_CENTS, INSPECTION_BONUS, EXTRA_CATALOG, PREFERENCES, LOST_ITEM_TYPES,
+    UPGRADE_CATALOG, STAFF_CATALOG, FLOOR_TWO_COST_CENTS, FLOOR_TWO_REQUIRED_STARS,
+    UTILITY_BASE_CENTS, UTILITY_PER_OCCUPIED_CENTS, MAINTENANCE_TECH_CENTS,
+    CLEAN_MS, REPAIR_MS
   }
 };
 </script>
