@@ -91,6 +91,24 @@
     background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.28);min-height:32px}
   .linkbtn:disabled{opacity:.35;color:var(--muted);background:transparent;border-color:var(--line)}
 
+  /* ---------- phase 2 badges, folios, reviews ---------- */
+  .badge{font-size:10px;font-weight:800;letter-spacing:.3px;padding:3px 7px;border-radius:8px;
+    border:1px solid rgba(242,193,78,.35);background:rgba(242,193,78,.12);color:var(--gold);white-space:nowrap}
+  .badge.vip{background:var(--gold);border-color:var(--gold);color:#17202b}
+  .badge.inspected{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.35);color:var(--green)}
+  .tag.ota{border-color:rgba(96,165,250,.35);color:var(--blue)}
+  .folio{font-size:10px;color:var(--gold);font-variant-numeric:tabular-nums}
+  .founds{display:flex;flex-direction:column;gap:8px}
+  .found{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:10px 12px;font-size:12px;min-height:52px}
+  .found .meta{color:var(--muted);font-size:11px;flex:1 1 auto;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .found .linkbtn{flex:0 0 auto}
+  .reviewline{display:flex;gap:8px;font-size:11px;color:var(--muted);line-height:1.45}
+  .reviewline .stars{color:var(--gold);letter-spacing:1px;flex:0 0 auto}
+  .reviewline b{color:var(--text)}
+  .starschip{color:var(--gold)}
+
   /* ---------- queue ---------- */
   .queue{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;scroll-snap-type:x mandatory}
   .queue::-webkit-scrollbar{height:0}
@@ -188,6 +206,7 @@
 
     <div class="speedrow">
       <div class="seg" id="speedSeg" role="group" aria-label="Game speed"></div>
+      <span class="chip starschip" id="starChip">★ 3.0</span>
       <span class="chip" id="queueChip">0</span>
     </div>
   </div>
@@ -211,9 +230,24 @@
   </section>
 
   <section>
+    <div class="sechead">
+      <h2 id="foundTitle">Lost &amp; found</h2>
+      <small id="foundSub"></small>
+    </div>
+    <div class="founds" id="foundList"></div>
+  </section>
+
+  <section>
     <details class="activity">
       <summary id="activityTitle">Activity</summary>
       <div class="loglist" id="logList"></div>
+    </details>
+  </section>
+
+  <section>
+    <details class="activity">
+      <summary id="reviewsTitle">Reviews</summary>
+      <div class="loglist" id="reviewsList"></div>
     </details>
   </section>
 </main>
@@ -223,6 +257,7 @@
     <div class="sel" id="selection"></div>
     <div class="cta">
       <button class="btn ghost" id="clearBtn" type="button" aria-label="Clear selection">✕</button>
+      <button class="btn ghost" id="blacklistBtn" type="button" disabled>Blacklist</button>
       <button class="btn primary" id="checkInBtn" type="button" disabled>Check in</button>
     </div>
     <div class="hint" id="hint"></div>
@@ -260,6 +295,32 @@ const START_BALANCE_CENTS = 250000;
 const MAX_IN_HOUSE = 8;
 const MAX_ACTIVE = 6;
 const SPEEDS = [1, 2, 3, 0];   // 1x, 2x, 3x, Pause
+
+/* ---- Phase 2: profiles, channels, folios, lost & found, reviews ---- */
+const OTA_COMMISSION_RATE = 0.10;      // BookNow keeps 10% of room revenue
+const OTA_CHANCE = 0.4;                // share of arrivals booked through the OTA
+const VIP_CHANCE = 0.2;                // share of arrivals that are VIPs
+const VIP_BUDGET_MULTIPLIER = 1.5;     // VIPs pay well above rack rate
+const EXTRA_CHARGE_CHANCE_PER_HOUR = 0.35;
+const MAX_EXTRAS_PER_STAY = 3;
+const LOST_ITEM_CHANCE = 0.25;         // roll per completed housekeeping job
+const LOST_ITEM_TIP_CENTS = 3000;      // $30.00 thank-you from the owner
+const REVIEW_WINDOW = 20;              // reviews averaged into the star rating
+const INTERVAL_AT_ONE_STAR = 1.35;     // reputation drives demand
+const INTERVAL_AT_FIVE_STARS = 0.75;
+const INSPECTION_BONUS = 8;            // satisfaction points for an inspected room
+
+const EXTRA_CATALOG = [
+  { type: "minibar", priceCents: 2500 },
+  { type: "laundry", priceCents: 1800 },
+  { type: "breakfast", priceCents: 1500 }
+];
+const PREFERENCES = ["highFloor", "quietRoom", "suiteOnly"];
+const LOST_ITEM_TYPES = ["watch", "phone", "passport", "sunglasses"];
+const PREF_KEYS = { none: "prefNone", highFloor: "prefHighFloor", quietRoom: "prefQuietRoom", suiteOnly: "prefSuiteOnly" };
+const CHANNEL_KEYS = { walkIn: "channelWalkIn", ota: "channelOta" };
+const EXTRA_KEYS = { minibar: "extrasMinibar", laundry: "extrasLaundry", breakfast: "extrasBreakfast" };
+const LOST_KEYS = { watch: "lostItemWatch", phone: "lostItemPhone", passport: "lostItemPassport", sunglasses: "lostItemSunglasses" };
 
 const ROOM_TEMPLATE = [
   { number: "101", type: "single", capacity: 1, rateCents: 8900 },
@@ -332,7 +393,58 @@ const STRINGS = {
     failNoClean: "Room {0} does not need cleaning.",
     speedPaused: "Pause",
     langButton: "ع",
-    guestCount: "{0}/{1} in house"
+    guestCount: "{0}/{1} in house",
+
+    vip: "VIP",
+    preferencePrefix: "Prefers: {0}",
+    prefNone: "No preference",
+    prefHighFloor: "High floor",
+    prefQuietRoom: "Quiet room",
+    prefSuiteOnly: "Suite only",
+    channelWalkIn: "Walk-in",
+    channelOta: "BookNow (OTA)",
+    commissionCharged: "OTA commission {0} on room {1}.",
+    folioLine: "Extras: {0}",
+    extrasMinibar: "Minibar",
+    extrasLaundry: "Laundry",
+    extrasBreakfast: "Breakfast",
+    extraPosted: "{0} · {1} posted to room {2}.",
+    folioSettled: "{0} settled extras: {1}.",
+    blacklist: "Blacklist",
+    blacklisted: "{0} is blacklisted and will be refused.",
+    failBlacklisted: "This guest is blacklisted at our front desk.",
+    inspect: "Inspect",
+    inspected: "Inspected ✓",
+    inspectedToast: "Room {0} is inspected and ready for the next guest.",
+    failInspected: "Room {0} is already inspected.",
+    lostFound: "Lost & found",
+    lostFoundSub: "{0} unclaimed",
+    lostFoundEmpty: "Nothing left behind in the rooms.",
+    lostItemWatch: "Watch",
+    lostItemPhone: "Phone",
+    lostItemPassport: "Passport",
+    lostItemSunglasses: "Sunglasses",
+    lostItemLine: "{0} · room {1}",
+    lostItemFound: "{0} was found in room {1}.",
+    lostItemReturn: "Return",
+    lostItemReturned: "{0} returned · +{1}",
+    failItemReturned: "That item was already returned.",
+    failItemMissing: "That item is no longer listed.",
+    reviews: "Reviews",
+    reviewsEmpty: "No reviews yet. Check a guest out to get one.",
+    reviewReceived: "{0} rated the stay {1}/5.",
+    reviewStars5: "Perfect stay, we will be back.",
+    reviewStars4: "Very good, only a couple of small things.",
+    reviewStars3: "Fine for the price.",
+    reviewStars2: "Disappointing; the room was not what we expected.",
+    reviewStars1: "We will not be staying here again.",
+    reviewLostItem: "They returned my lost item. Wonderful service.",
+    starsChip: "★ {0}",
+    auditSellable: "Sellable rooms",
+    auditAdr: "ADR",
+    auditRevPar: "RevPAR",
+    auditExtras: "Extras revenue",
+    auditCommission: "OTA commissions"
   },
   ar: {
     appTitle: "فندق سانسيت باي",
@@ -387,7 +499,58 @@ const STRINGS = {
     failNoClean: "الغرفة {0} لا تحتاج إلى تنظيف.",
     speedPaused: "إيقاف",
     langButton: "EN",
-    guestCount: "{0}/{1} في الفندق"
+    guestCount: "{0}/{1} في الفندق",
+
+    vip: "كبار الشخصيات",
+    preferencePrefix: "يفضل: {0}",
+    prefNone: "بدون تفضيل",
+    prefHighFloor: "طابق مرتفع",
+    prefQuietRoom: "غرفة هادئة",
+    prefSuiteOnly: "جناح فقط",
+    channelWalkIn: "حضور مباشر",
+    channelOta: "BookNow (منصة حجز)",
+    commissionCharged: "عمولة منصة الحجز {0} على الغرفة {1}.",
+    folioLine: "إضافات على الحساب: {0}",
+    extrasMinibar: "المني بار",
+    extrasLaundry: "الغسيل",
+    extrasBreakfast: "الفطور",
+    extraPosted: "{0} · تمت إضافة {1} إلى حساب الغرفة {2}.",
+    folioSettled: "تمت تسوية إضافات {0}: {1}.",
+    blacklist: "حظر",
+    blacklisted: "تم حظر {0} وسيُرفض عند الوصول.",
+    failBlacklisted: "هذا الضيف محظور في مكتب الاستقبال.",
+    inspect: "فحص",
+    inspected: "تم الفحص ✓",
+    inspectedToast: "تم فحص الغرفة {0} وهي جاهزة للضيف القادم.",
+    failInspected: "الغرفة {0} مفحوصة بالفعل.",
+    lostFound: "المفقودات",
+    lostFoundSub: "غير مُستلمة: {0}",
+    lostFoundEmpty: "لا توجد أشياء منسية في الغرف.",
+    lostItemWatch: "ساعة",
+    lostItemPhone: "هاتف",
+    lostItemPassport: "جواز سفر",
+    lostItemSunglasses: "نظارات شمسية",
+    lostItemLine: "{0} · الغرفة {1}",
+    lostItemFound: "تم العثور على {0} في الغرفة {1}.",
+    lostItemReturn: "إرجاع",
+    lostItemReturned: "تم إرجاع {0} · +{1}",
+    failItemReturned: "تم إرجاع هذا الغرض بالفعل.",
+    failItemMissing: "هذا الغرض غير مدرج بعد الآن.",
+    reviews: "التقييمات",
+    reviewsEmpty: "لا توجد تقييمات بعد. سجّل مغادرة ضيف للحصول على تقييم.",
+    reviewReceived: "قيّم {0} الإقامة {1}/5.",
+    reviewStars5: "إقامة رائعة، سنعود بالتأكيد.",
+    reviewStars4: "جيدة جدًا، مع ملاحظتين بسيطتين.",
+    reviewStars3: "مقبولة مقابل السعر.",
+    reviewStars2: "مخيبة للآمال؛ الغرفة لم تكن كما توقعنا.",
+    reviewStars1: "لن نقيم هنا مرة أخرى.",
+    reviewLostItem: "أعادوا لي غرضي المفقود. خدمة رائعة.",
+    starsChip: "★ {0}",
+    auditSellable: "الغرف القابلة للبيع",
+    auditAdr: "متوسط سعر الغرفة (ADR)",
+    auditRevPar: "الإيراد لكل غرفة متاحة (RevPAR)",
+    auditExtras: "إيراد الإضافات",
+    auditCommission: "عمولات منصات الحجز"
   }
 };
 
@@ -430,13 +593,17 @@ function freshRooms() {
     guestId: null,
     taskLeftMs: 0,
     taskTotalMs: 0,
+    inspected: false,
+    lastGuestId: null,
+    lastGuestNameEn: "",
+    lastGuestNameAr: "",
     slot: index
   }));
 }
 
 function createState() {
   return {
-    version: 1,
+    version: 2,
     day: 1, hour: 8, minute: 0,
     speed: 1,
     lastSpeed: 1,
@@ -444,13 +611,20 @@ function createState() {
     balanceCents: START_BALANCE_CENTS,
     rooms: freshRooms(),
     guests: [],
-    audit: { roomNights: 0, revenueCents: 0, maintenanceCents: 0 },
+    audit: { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0 },
     auditOpen: false,
     auditReport: null,
     log: [],
     spawnInMs: 4000,
     minuteCarryMs: 0,
-    nextGuestId: 1
+    nextGuestId: 1,
+    starRating: 3,
+    reviews: [],
+    lostItems: [],
+    blacklist: [],
+    folios: [],
+    nextLostItemId: 1,
+    nextReviewId: 1
   };
 }
 
@@ -477,6 +651,231 @@ const Model = {
     return Model.vacant() > 0 && Model.staying().length < MAX_IN_HOUSE && Model.activeGuests() < MAX_ACTIVE;
   },
 
+  sellable() { return state.rooms.filter(r => r.status !== "repair").length; },
+
+  prefKey(preference) { return PREF_KEYS[preference] || PREF_KEYS.none; },
+  channelKey(channel) { return CHANNEL_KEYS[channel] || CHANNEL_KEYS.walkIn; },
+  extraKey(type) { return EXTRA_KEYS[type] || EXTRA_KEYS.minibar; },
+  lostKey(type) { return LOST_KEYS[type] || LOST_KEYS.watch; },
+
+  clampSatisfaction(value) { return Math.max(0, Math.min(100, value)); },
+
+  /* VIPs always want something; regular guests usually do not mind. */
+  pickPreference(isVip) {
+    if (!isVip && Math.random() < 0.45) return "none";
+    return PREFERENCES[Math.floor(Math.random() * PREFERENCES.length)];
+  },
+
+  /* A live folio exists for every in-house guest; extras settle once, at check-out. */
+  folioFor(guestId) { return state.folios.find(f => f.guestId === guestId) || null; },
+  folioTotal(guestId) {
+    const folio = Model.folioFor(guestId);
+    return folio ? folio.charges.reduce((sum, charge) => sum + charge.amountCents, 0) : 0;
+  },
+  priceOf(type) {
+    const entry = EXTRA_CATALOG.find(item => item.type === type);
+    return entry ? entry.priceCents : 0;
+  },
+
+  /* Pure predicate so the desk can preview a match before confirming. */
+  matchesPreference(preference, room) {
+    if (!room) return false;
+    if (preference === "highFloor") return Math.floor(Number(room.number) / 100) >= 2;
+    if (preference === "quietRoom") return room.type === "single";
+    if (preference === "suiteOnly") return room.type === "suite";
+    return true;
+  },
+
+  /* Matched by id and by name, so a blacklisted person cannot return under a fresh record. */
+  isBlacklisted(guest) {
+    if (!guest) return false;
+    if (guest.isBlacklisted) return true;
+    return state.blacklist.some(entry =>
+      (entry.guestId && entry.guestId === guest.id) ||
+      (entry.guestName && entry.guestName === guest.nameEn));
+  },
+
+  blacklistGuest(guestId) {
+    const guest = Model.guest(guestId);
+    if (!guest) return { ok: false, reason: "failNoGuest", args: [] };
+    if (Model.isBlacklisted(guest)) return { ok: false, reason: "failBlacklisted", args: [] };
+
+    guest.isBlacklisted = true;
+    state.blacklist.push({ guestId: guest.id, guestName: guest.nameEn, day: state.day });
+
+    // A guest already at the desk is turned away on the spot.
+    if (guest.state === "waiting") {
+      guest.state = "out";
+      state.guests = state.guests.filter(g => g.state !== "out");
+    }
+
+    return { ok: true };
+  },
+
+  postExtraCharge(guestId, type) {
+    const guest = Model.guest(guestId);
+    if (!guest || guest.state !== "staying") return { ok: false, reason: "failNoGuest", args: [] };
+
+    const folio = Model.folioFor(guestId);
+    if (!folio || folio.settled) return { ok: false, reason: "failNoGuest", args: [] };
+    if (folio.charges.length >= MAX_EXTRAS_PER_STAY) return { ok: false, reason: "failMaxExtras", args: [] };
+
+    const amountCents = Model.priceOf(type);
+    if (amountCents <= 0) return { ok: false, reason: "failMaxExtras", args: [] };
+
+    folio.charges.push({ type: type, amountCents: amountCents, day: state.day });
+    return { ok: true, amountCents: amountCents };
+  },
+
+  /* Random incidentals for one in-game hour, mirroring the Unity clock hook. */
+  processHourlyExtras() {
+    let posted = 0;
+
+    for (const guest of Model.staying()) {
+      if (Math.random() > EXTRA_CHARGE_CHANCE_PER_HOUR) continue;
+
+      const type = EXTRA_CATALOG[Math.floor(Math.random() * EXTRA_CATALOG.length)].type;
+      const result = Model.postExtraCharge(guest.id, type);
+      if (!result.ok) continue;
+
+      posted += 1;
+      const room = Model.room(guest.roomId);
+      Model.pushLog(t("extraPosted", t(Model.extraKey(type)), money(result.amountCents),
+        room ? room.number : "-"));
+    }
+
+    return posted;
+  },
+
+  /* Returns what was owed exactly once, so a double check-out can never bill twice. */
+  settleFolio(guest) {
+    const folio = Model.folioFor(guest.id);
+    if (!folio || folio.settled) return 0;
+
+    folio.settled = true;
+    const total = folio.charges.reduce((sum, charge) => sum + charge.amountCents, 0);
+    state.folios = state.folios.filter(f => f.guestId !== guest.id);
+
+    if (total > 0) {
+      state.balanceCents += total;
+      state.audit.extrasCents += total;
+    }
+
+    return total;
+  },
+
+  /* Turns the stay into a 1-5 star review. VIPs swing harder; an inspected room lifts everyone. */
+  buildReview(guest, room) {
+    let score = guest.satisfaction;
+
+    if (guest.isVip) score += guest.preferenceMatched ? 12 : -20;
+    else if (guest.preferenceMatched && guest.preference !== "none") score += 6;
+
+    if (guest.roomWasInspected) score += INSPECTION_BONUS;
+
+    const stars = Math.max(1, Math.min(5, Math.round(score / 20)));
+
+    return {
+      id: "r" + state.nextReviewId++,
+      guestId: guest.id,
+      guestNameEn: guest.nameEn,
+      guestNameAr: guest.nameAr,
+      stars: stars,
+      commentKey: "reviewStars" + stars,
+      day: state.day,
+      vip: !!guest.isVip,
+      ota: guest.channel === "ota",
+      preferenceMatched: !!guest.preferenceMatched
+    };
+  },
+
+  addReview(review) {
+    if (!review) return;
+
+    state.reviews.unshift(review);
+    while (state.reviews.length > REVIEW_WINDOW * 2) state.reviews.pop();
+
+    Model.recalculateStarRating();
+    Model.pushLog(t("reviewReceived", review.guestNameEn, review.stars));
+  },
+
+  recalculateStarRating() {
+    const window = Math.min(state.reviews.length, REVIEW_WINDOW);
+    let sum = 0;
+    for (let i = 0; i < window; i += 1) sum += state.reviews[i].stars;
+
+    const average = window === 0 ? 3 : sum / window;
+    state.starRating = Math.max(1, Math.min(5, average));
+  },
+
+  /* Reputation drives demand: five stars fill the hotel faster than one. */
+  effectiveSpawnInterval() {
+    const stars = Math.max(1, Math.min(5, state.starRating || 3));
+    const t01 = (stars - 1) / 4;
+    const multiplier = INTERVAL_AT_ONE_STAR + (INTERVAL_AT_FIVE_STARS - INTERVAL_AT_ONE_STAR) * t01;
+    return Math.round(Math.max(1000, SPAWN_MS * multiplier));
+  },
+
+  openLostItems() { return state.lostItems.filter(item => !item.returned); },
+
+  /* Rolled as a room is turned over; only rooms whose last guest is known can produce one. */
+  addLostItem(room) {
+    if (!room || !room.lastGuestNameEn) return null;
+    if (LOST_ITEM_CHANCE <= 0 || Math.random() > LOST_ITEM_CHANCE) return null;
+
+    const type = LOST_ITEM_TYPES[Math.floor(Math.random() * LOST_ITEM_TYPES.length)];
+    const item = {
+      id: "li" + state.nextLostItemId++,
+      type: type,
+      roomNumber: room.number,
+      guestId: room.lastGuestId || "",
+      guestNameEn: room.lastGuestNameEn,
+      guestNameAr: room.lastGuestNameAr || room.lastGuestNameEn,
+      foundDay: state.day,
+      returned: false
+    };
+
+    state.lostItems.push(item);
+    Model.pushLog(t("lostItemFound", t(Model.lostKey(type)), room.number));
+    return item;
+  },
+
+  /* Returning an item pays a tip and leaves a five star note, lifting the rating. */
+  returnLostItem(itemId) {
+    const item = state.lostItems.find(entry => entry.id === itemId);
+    if (!item) return { ok: false, reason: "failItemMissing", args: [] };
+    if (item.returned) return { ok: false, reason: "failItemReturned", args: [t(Model.lostKey(item.type))] };
+
+    item.returned = true;
+    state.balanceCents += LOST_ITEM_TIP_CENTS;
+
+    Model.addReview({
+      id: "r" + state.nextReviewId++,
+      guestId: item.guestId,
+      guestNameEn: item.guestNameEn,
+      guestNameAr: item.guestNameAr,
+      stars: 5,
+      commentKey: "reviewLostItem",
+      day: state.day,
+      vip: false,
+      ota: false,
+      preferenceMatched: true
+    });
+
+    return { ok: true };
+  },
+
+  inspectRoom(roomId) {
+    const room = Model.room(roomId);
+    if (!room) return { ok: false, reason: "failNoRoom", args: [] };
+    if (room.status !== "vacant") return { ok: false, reason: "failRoomBusy", args: [] };
+    if (room.inspected) return { ok: false, reason: "failInspected", args: [room.number] };
+
+    room.inspected = true;
+    Model.pushLog(t("inspectedToast", room.number));
+    return { ok: true };
+  },
+
   pushLog(text) {
     state.log.unshift({ t: "D" + state.day + " " + clock(state.day, state.hour, state.minute), text: text });
     if (state.log.length > 40) state.log.length = 40;
@@ -486,9 +885,15 @@ const Model = {
     const nights = 1 + Math.floor(Math.random() * 3);
     const party = 1 + Math.floor(Math.random() * 3);
     const factor = 1.05 + Math.random() * 0.55;
-    const budgetCents = Math.round(Model.averageRate() * nights * factor);
+    let budgetCents = Math.round(Model.averageRate() * nights * factor);
     const first = NAMES[Math.floor(Math.random() * NAMES.length)];
     const last = SURNAMES[Math.floor(Math.random() * SURNAMES.length)];
+    const isVip = Math.random() < VIP_CHANCE;
+    const channel = Math.random() < OTA_CHANCE ? "ota" : "walkIn";
+
+    // VIPs pay well above rack rate, which is what lets the player justify holding the suite.
+    if (isVip) budgetCents = Math.round(budgetCents * VIP_BUDGET_MULTIPLIER);
+
     const guest = {
       id: "g" + state.nextGuestId++,
       nameEn: first[0] + " " + last[0],
@@ -501,7 +906,14 @@ const Model = {
       arrivalDay: state.day,
       departureDay: state.day + nights,
       patienceLeftMs: PATIENCE_MS,
-      patienceTotalMs: PATIENCE_MS
+      patienceTotalMs: PATIENCE_MS,
+      isVip: isVip,
+      preference: Model.pickPreference(isVip),
+      channel: channel,
+      satisfaction: 65 + Math.floor(Math.random() * 31),
+      preferenceMatched: false,
+      roomWasInspected: false,
+      isBlacklisted: false
     };
 
     state.guests.push(guest);
@@ -519,6 +931,7 @@ const Model = {
 
     if (!guest) return { ok: false, reason: "failNoGuest", args: [] };
     if (!room) return { ok: false, reason: "failNoRoom", args: [] };
+    if (Model.isBlacklisted(guest)) return { ok: false, reason: "failBlacklisted", args: [] };
     if (guest.state !== "waiting") return { ok: false, reason: "failGuestGone", args: [] };
     if (room.status !== "vacant") return { ok: false, reason: "failRoomBusy", args: [] };
     if (room.capacity < guest.party) {
@@ -538,18 +951,42 @@ const Model = {
     const guest = Model.guest(guestId);
     const room = Model.room(roomId);
 
+    // Decide the preference match before assigning the guest, because assignment
+    // consumes the inspection flag the satisfaction bonus depends on.
+    guest.preferenceMatched = Model.matchesPreference(guest.preference, room);
+    guest.roomWasInspected = !!room.inspected;
+
+    if (guest.preference !== "none") {
+      const delta = guest.preferenceMatched ? (guest.isVip ? 14 : 6) : (guest.isVip ? -18 : -4);
+      guest.satisfaction = Model.clampSatisfaction(guest.satisfaction + delta);
+    }
+    if (guest.roomWasInspected) {
+      guest.satisfaction = Model.clampSatisfaction(guest.satisfaction + INSPECTION_BONUS);
+    }
+
+    // OTA bookings pay 10% of the room charge at check-in, reported as its own P&L line.
+    const commissionCents = guest.channel === "ota" ? Math.round(check.total * OTA_COMMISSION_RATE) : 0;
+
     room.status = "occupied";
     room.guestId = guest.id;
+    room.inspected = false;
     guest.state = "staying";
     guest.roomId = room.id;
     guest.departureDay = state.day + guest.nights;
 
-    state.balanceCents += check.total;
+    state.balanceCents += check.total - commissionCents;
     state.audit.revenueCents += check.total;
+    state.audit.commissionCents += commissionCents;
     state.audit.roomNights += guest.nights;
 
+    state.folios.push({ guestId: guest.id, roomNumber: room.number, charges: [], settled: false });
+
     Model.pushLog(t("checkedIn", Model.name(guest), room.number, nightsPhrase(guest.nights)));
-    return { ok: true, total: check.total };
+    if (commissionCents > 0) {
+      Model.pushLog(t("commissionCharged", money(commissionCents), room.number));
+    }
+
+    return { ok: true, total: check.total, commissionCents: commissionCents };
   },
 
   checkoutDue() {
@@ -566,6 +1003,18 @@ const Model = {
       }
 
       if (state.day >= guest.departureDay) {
+        // Extras settle exactly once, kept separate from the prepaid room revenue.
+        const extras = Model.settleFolio(guest);
+        if (extras > 0) {
+          Model.pushLog(t("folioSettled", Model.name(guest), money(extras)));
+        }
+
+        Model.addReview(Model.buildReview(guest, room));
+
+        room.lastGuestId = guest.id;
+        room.lastGuestNameEn = guest.nameEn;
+        room.lastGuestNameAr = guest.nameAr;
+        room.inspected = false;
         guest.state = "out";
         room.guestId = null;
         room.status = "dirty";
@@ -594,6 +1043,7 @@ const Model = {
     state.audit.maintenanceCents += MAINTENANCE_CENTS;
     room.status = "repair";
     room.guestId = null;
+    room.inspected = false;
     room.taskLeftMs = REPAIR_MS;
     room.taskTotalMs = REPAIR_MS;
 
@@ -609,6 +1059,7 @@ const Model = {
 
     room.status = "vacant";
     room.guestId = null;
+    room.inspected = false;
     room.taskLeftMs = 0;
     room.taskTotalMs = 0;
 
@@ -619,23 +1070,34 @@ const Model = {
   runAudit() {
     const occupied = Model.occupied();
     const total = state.rooms.length;
+    const sellable = Model.sellable();
     const revenueCents = state.audit.revenueCents;
+    const extrasCents = state.audit.extrasCents;
+    const commissionCents = state.audit.commissionCents;
     const maintenanceCents = state.audit.maintenanceCents;
+    const roomNights = state.audit.roomNights;
 
     const report = {
       day: state.day,
       occupied: occupied,
       total: total,
-      occupancyPct: total ? Math.round((occupied / total) * 100) : 0,
+      sellableRooms: sellable,
+      occupancyPct: sellable ? Math.round((occupied / sellable) * 100) : 0,
       guestsInHouse: Model.staying().length,
-      roomNights: state.audit.roomNights,
+      roomNights: roomNights,
       revenueCents: revenueCents,
+      extrasCents: extrasCents,
+      commissionCents: commissionCents,
       maintenanceCents: maintenanceCents,
-      netCents: revenueCents - maintenanceCents
+      adrCents: roomNights > 0 ? Math.round(revenueCents / roomNights) : 0,
+      revParCents: sellable > 0 ? Math.round(revenueCents / sellable) : 0,
+      netCents: revenueCents + extrasCents - maintenanceCents - commissionCents
     };
 
     state.audit.roomNights = 0;
     state.audit.revenueCents = 0;
+    state.audit.extrasCents = 0;
+    state.audit.commissionCents = 0;
     state.audit.maintenanceCents = 0;
     state.auditReport = report;
     state.auditOpen = true;
@@ -654,10 +1116,15 @@ const Model = {
       room.taskLeftMs = Math.max(0, room.taskLeftMs - dtMs);
 
       if (room.taskLeftMs === 0) {
-        if (room.status === "dirty") Model.pushLog(t("cleanDone", room.number));
+        const wasDirty = room.status === "dirty";
+
+        if (wasDirty) Model.pushLog(t("cleanDone", room.number));
         if (room.status === "repair") Model.pushLog(t("repairDone", room.number));
         room.status = "vacant";
         room.taskTotalMs = 0;
+
+        // Turning the room over is the moment something left behind can surface.
+        if (wasDirty) Model.addLostItem(room);
       }
     }
 
@@ -682,7 +1149,7 @@ const Model = {
       state.spawnInMs -= dtMs;
       if (state.spawnInMs <= 0) {
         if (Model.canSpawn()) Model.spawnGuest();
-        state.spawnInMs = SPAWN_MS;
+        state.spawnInMs = Model.effectiveSpawnInterval();
       }
     }
 
@@ -704,6 +1171,8 @@ const Model = {
         // The business day rolls over when the 03:00 audit is approved, not at midnight.
         if (state.hour >= 24) state.hour = 0;
 
+        // Incidentals accrue hourly, before the 11:00 check-out settles them.
+        Model.processHourlyExtras();
         if (state.hour === 11) Model.checkoutDue();
         if (state.hour === 3) Model.runAudit();
         if (state.auditOpen) break;
@@ -729,7 +1198,14 @@ function save() {
       log: state.log,
       spawnInMs: state.spawnInMs,
       minuteCarryMs: state.minuteCarryMs,
-      nextGuestId: state.nextGuestId
+      nextGuestId: state.nextGuestId,
+      starRating: state.starRating,
+      reviews: state.reviews,
+      lostItems: state.lostItems,
+      blacklist: state.blacklist,
+      folios: state.folios,
+      nextLostItemId: state.nextLostItemId,
+      nextReviewId: state.nextReviewId
     });
     localStorage.setItem(SAVE_KEY, payload);
     return true;
@@ -745,10 +1221,45 @@ function load() {
 
   try {
     const data = JSON.parse(raw);
-    if (!data || data.version !== 1 || !Array.isArray(data.rooms) || data.rooms.length !== 4) return false;
+
+    // Version 1 saves predate the profile, folio and audit KPI fields; they load with
+    // clean defaults instead of being thrown away.
+    if (!data || (data.version !== 1 && data.version !== 2)) return false;
+    if (!Array.isArray(data.rooms) || data.rooms.length !== 4) return false;
 
     state = Object.assign(createState(), data);
-    state.audit = Object.assign({ roomNights: 0, revenueCents: 0, maintenanceCents: 0 }, state.audit || {});
+    state.version = 2;
+
+    state.audit = Object.assign(
+      { roomNights: 0, revenueCents: 0, extrasCents: 0, commissionCents: 0, maintenanceCents: 0 },
+      state.audit || {});
+
+    const blankRooms = freshRooms();
+    state.rooms = state.rooms.map((room, index) => Object.assign(blankRooms[index], room, {
+      inspected: !!room.inspected,
+      lastGuestId: room.lastGuestId || null,
+      lastGuestNameEn: room.lastGuestNameEn || "",
+      lastGuestNameAr: room.lastGuestNameAr || ""
+    }));
+
+    state.guests = (state.guests || []).map(guest => Object.assign({
+      isVip: false,
+      preference: "none",
+      channel: "walkIn",
+      satisfaction: 80,
+      preferenceMatched: false,
+      roomWasInspected: false,
+      isBlacklisted: false
+    }, guest));
+
+    state.starRating = typeof state.starRating === "number" ? state.starRating : 3;
+    state.reviews = Array.isArray(state.reviews) ? state.reviews : [];
+    state.lostItems = Array.isArray(state.lostItems) ? state.lostItems : [];
+    state.blacklist = Array.isArray(state.blacklist) ? state.blacklist : [];
+    state.folios = Array.isArray(state.folios) ? state.folios : [];
+    state.nextLostItemId = state.nextLostItemId || 1;
+    state.nextReviewId = state.nextReviewId || 1;
+
     state.speed = data.speed == null ? 1 : data.speed;
     state.lastSpeed = state.speed === 0 ? 1 : state.speed;
     if (!STRINGS[state.lang]) state.lang = "en";
@@ -766,9 +1277,11 @@ const el = {
   statDay: $("statDay"), statClock: $("statClock"), statMoney: $("statMoney"), statRooms: $("statRooms"),
   lblDay: $("lblDay"), lblClock: $("lblClock"), lblMoney: $("lblMoney"), lblRooms: $("lblRooms"),
   roomsTitle: $("roomsTitle"), roomsSub: $("roomsSub"),
-  queueTitle: $("queueTitle"), queueSub: $("queueSub"), queueChip: $("queueChip"),
-  activityTitle: $("activityTitle"),
-  selection: $("selection"), checkInBtn: $("checkInBtn"), clearBtn: $("clearBtn"), hint: $("hint"),
+  queueTitle: $("queueTitle"), queueSub: $("queueSub"), queueChip: $("queueChip"), starChip: $("starChip"),
+  activityTitle: $("activityTitle"), reviewsTitle: $("reviewsTitle"), reviewsList: $("reviewsList"),
+  foundTitle: $("foundTitle"), foundSub: $("foundSub"), foundList: $("foundList"),
+  selection: $("selection"), checkInBtn: $("checkInBtn"), clearBtn: $("clearBtn"),
+  blacklistBtn: $("blacklistBtn"), hint: $("hint"),
   speedSeg: $("speedSeg"), langBtn: $("langBtn"), newBtn: $("newBtn"), brandSub: $("brandSub"),
   auditModal: $("auditModal"), auditTitle: $("auditTitle"), auditSub: $("auditSub"),
   auditRows: $("auditRows"), auditOk: $("auditOk"),
@@ -792,6 +1305,7 @@ function roomCard(room) {
   const selectedAttr = selected.roomId === room.id ? "true" : "false";
   const guest = room.guestId ? Model.guest(room.guestId) : null;
   const canRepair = (room.status === "vacant" || room.status === "dirty");
+  const folioCents = guest ? Model.folioTotal(guest.id) : 0;
 
   const cleanBtn = room.status === "dirty"
     ? '<button class="linkbtn" type="button" data-action="quickclean" data-room="' + room.id + '">' +
@@ -800,6 +1314,13 @@ function roomCard(room) {
   const repairBtn = canRepair
     ? '<button class="linkbtn" type="button" data-action="repair" data-room="' + room.id + '">' +
       t("requestRepair", money(MAINTENANCE_CENTS)) + "</button>"
+    : "";
+  const inspectBtn = room.status === "vacant" && !room.inspected
+    ? '<button class="linkbtn" type="button" data-action="inspect" data-room="' + room.id + '">' +
+      t("inspect") + "</button>"
+    : "";
+  const inspectedBadge = room.inspected
+    ? '<span class="badge inspected">' + t("inspected") + "</span>"
     : "";
 
   let foot = "";
@@ -813,7 +1334,7 @@ function roomCard(room) {
     foot = '<div class="bar" style="flex:1 1 auto"><i style="width:' + percent + '%"></i></div>' +
            '<span class="tiny">' + label + "</span>" + cleanBtn;
   } else {
-    foot = cleanBtn + repairBtn;
+    foot = cleanBtn + inspectBtn + repairBtn;
   }
 
   return '' +
@@ -828,8 +1349,10 @@ function roomCard(room) {
         "<span>" + t(room.type) + "</span>" +
         "<span>" + t("sleeps", room.capacity) + "</span>" +
         "<span>" + t("perNight", money(room.rateCents)) + "</span>" +
+        inspectedBadge +
       "</div>" +
       '<div class="roomguest">' + (guest ? t("guestStaying", Model.name(guest), nightsPhrase(guest.nights)) : "&nbsp;") + "</div>" +
+      (folioCents > 0 ? '<div class="folio">' + t("folioLine", money(folioCents)) + "</div>" : "") +
       '<div class="roomfoot">' + foot + "</div>" +
     "</article>";
 }
@@ -837,14 +1360,23 @@ function roomCard(room) {
 function guestCard(guest) {
   const selectedAttr = selected.guestId === guest.id ? "true" : "false";
   const patience = Math.max(0, Math.min(100, Math.round((guest.patienceLeftMs / guest.patienceTotalMs) * 100)));
+  const vipBadge = guest.isVip ? '<span class="badge vip">' + t("vip") + "</span>" : "";
+  const prefLine = guest.preference && guest.preference !== "none"
+    ? "<span>" + t("preferencePrefix", t(Model.prefKey(guest.preference))) + "</span>"
+    : "";
 
   return '' +
     '<article class="guest" data-selected="' + selectedAttr + '" data-action="pick-guest"' +
     ' data-guest="' + guest.id + '" role="button" tabindex="0" aria-label="' + Model.name(guest) + '">' +
       '<div class="gname">' + Model.name(guest) + "</div>" +
       '<div class="gmeta">' +
+        vipBadge +
         "<span>" + t("guestLine", guest.party, nightsPhrase(guest.nights)) + "</span>" +
         '<span class="tag money">' + t("budget", money(guest.budgetCents)) + "</span>" +
+      "</div>" +
+      '<div class="gmeta">' + prefLine +
+        '<span class="tag' + (guest.channel === "ota" ? " ota" : "") + '">' +
+        t(Model.channelKey(guest.channel)) + "</span>" +
       "</div>" +
       '<div class="bar" aria-hidden="true"><i style="width:' + patience + '%;background:' +
         (patience > 45 ? "var(--green)" : patience > 20 ? "var(--amber)" : "var(--red)") + '"></i></div>' +
@@ -864,6 +1396,7 @@ function render() {
   el.statClock.textContent = clock(state.day, state.hour, state.minute);
   el.statMoney.textContent = money(state.balanceCents);
   el.statRooms.textContent = Model.occupied() + "/" + state.rooms.length;
+  el.starChip.textContent = t("starsChip", "\u2066" + state.starRating.toFixed(1) + "\u2069");
 
   el.lblDay.textContent = t("day");
   el.lblClock.textContent = t("time");
@@ -888,6 +1421,8 @@ function render() {
     ? state.log.map(entry => '<div class="logline"><time>' + entry.t + "</time><span>" + entry.text + "</span></div>").join("")
     : '<div class="logline"><span>&nbsp;</span></div>';
 
+  renderFound();
+  renderReviews();
   renderSpeed();
   renderSelection();
   renderAudit();
@@ -901,8 +1436,13 @@ function signature() {
   return [
     state.day, state.hour, state.minute, state.balanceCents, state.lang, state.speed,
     state.auditOpen ? 1 : 0, selected.guestId || "", selected.roomId || "",
-    state.rooms.map(r => r.id + r.status + (r.guestId || "") + Math.ceil(r.taskLeftMs / 1000)).join(","),
-    state.guests.map(g => g.id + g.state + Math.ceil(g.patienceLeftMs / 1000)).join(","),
+    state.rooms.map(r => r.id + r.status + (r.guestId || "") + (r.inspected ? "i" : "") +
+      Math.ceil(r.taskLeftMs / 1000)).join(","),
+    state.guests.map(g => g.id + g.state + g.channel + g.preference +
+      Math.ceil(g.patienceLeftMs / 1000)).join(","),
+    state.folios.map(f => f.guestId + f.charges.length).join(","),
+    state.reviews.length + ":" + state.lostItems.filter(i => !i.returned).length +
+      ":" + state.starRating.toFixed(2),
     state.log.length
   ].join("|");
 }
@@ -911,6 +1451,36 @@ function renderIfNeeded() {
   if (pointerActive) return;
   if (signature() === lastSignature) return;
   render();
+}
+
+function renderFound() {
+  const open = Model.openLostItems();
+
+  el.foundTitle.textContent = t("lostFound");
+  el.foundSub.textContent = t("lostFoundSub", open.length);
+
+  el.foundList.innerHTML = open.length
+    ? open.map(item => '<div class="found">' +
+        "<b>" + t(Model.lostKey(item.type)) + "</b>" +
+        '<span class="meta">' + t("lostItemLine",
+          lang() === "ar" ? item.guestNameAr : item.guestNameEn, item.roomNumber) + "</span>" +
+        '<button class="linkbtn" type="button" data-action="return-item" data-item="' + item.id + '">' +
+          t("lostItemReturn") + "</button>" +
+      "</div>").join("")
+    : '<div class="empty">' + t("lostFoundEmpty") + "</div>";
+}
+
+function renderReviews() {
+  el.reviewsTitle.textContent = t("reviews");
+
+  const recent = state.reviews.slice(0, 4);
+  el.reviewsList.innerHTML = recent.length
+    ? recent.map(review => '<div class="reviewline">' +
+        '<span class="stars">' + "★".repeat(review.stars) + "☆".repeat(5 - review.stars) + "</span>" +
+        "<span>" + (lang() === "ar" ? review.guestNameAr : review.guestNameEn) +
+        " · " + t(review.commentKey) + "</span>" +
+      "</div>").join("")
+    : '<div class="reviewline"><span>' + t("reviewsEmpty") + "</span></div>";
 }
 
 function renderSpeed() {
@@ -938,6 +1508,9 @@ function renderSelection() {
   el.checkInBtn.disabled = !(check && check.ok);
   el.checkInBtn.textContent = t("checkIn") + (check && check.ok ? " · " + money(check.total) : "");
 
+  el.blacklistBtn.textContent = t("blacklist");
+  el.blacklistBtn.disabled = !(guest && guest.state === "waiting");
+
   // Explain a blocked combination instead of leaving a dead, silent button.
   if (check && !check.ok) {
     setHint(t(check.reason, ...(check.args || [])), true);
@@ -953,17 +1526,27 @@ function renderAudit() {
 
   const report = state.auditReport;
   const revenue = report.revenueCents || 0;
+  const extras = report.extrasCents || 0;
+  const commission = report.commissionCents || 0;
   const maintenance = report.maintenanceCents || 0;
-  const net = report.netCents == null ? revenue - maintenance : report.netCents;
-  const pct = report.occupancyPct == null ? Math.round((report.occupied / report.total) * 100) : report.occupancyPct;
+  const net = report.netCents == null ? revenue + extras - maintenance - commission : report.netCents;
+  const sellable = report.sellableRooms == null ? report.total : report.sellableRooms;
+  const pct = report.occupancyPct == null
+    ? (sellable ? Math.round((report.occupied / sellable) * 100) : 0)
+    : report.occupancyPct;
 
   el.auditTitle.textContent = t("auditTitle", report.day);
   el.auditSub.textContent = t("auditSub");
   el.auditRows.innerHTML = [
-    [t("auditOccupancy"), pct + "% · " + report.occupied + "/" + report.total],
+    [t("auditOccupancy"), pct + "% · " + report.occupied + "/" + sellable],
+    [t("auditSellable"), String(sellable)],
     [t("auditRoomNights"), String(report.roomNights || 0)],
+    [t("auditAdr"), money(report.adrCents || 0)],
+    [t("auditRevPar"), money(report.revParCents || 0)],
     [t("auditRevenue"), money(revenue)],
-    [t("auditMaintenance"), money(maintenance)],
+    [t("auditExtras"), money(extras), extras > 0 ? "var(--gold)" : null],
+    [t("auditCommission"), "-" + money(commission)],
+    [t("auditMaintenance"), "-" + money(maintenance)],
     [t("auditNet"), money(net), net < 0 ? "var(--red)" : "var(--green)"],
     [t("auditGuests"), String(report.guestsInHouse)]
   ].map(row => '<div class="row"><span>' + row[0] + "</span><b" +
@@ -1043,6 +1626,56 @@ function doQuickClean(roomId) {
   render();
 }
 
+function doBlacklist() {
+  const guestId = selected.guestId;
+  if (!guestId) { setHint(t("failNoGuest"), true); return; }
+
+  const guest = Model.guest(guestId);
+  const name = guest ? Model.name(guest) : "";
+  const result = Model.blacklistGuest(guestId);
+
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  selected.guestId = null;
+  setHint("");
+  save();
+  toast(t("blacklisted", name), "bad");
+  render();
+}
+
+function doInspect(roomId) {
+  const result = Model.inspectRoom(roomId);
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  toast(t("inspectedToast", roomId), "good");
+  render();
+}
+
+function doReturnItem(itemId) {
+  const item = state.lostItems.find(entry => entry.id === itemId);
+  const label = item ? t(Model.lostKey(item.type)) : "";
+  const result = Model.returnLostItem(itemId);
+
+  if (!result.ok) {
+    toast(t(result.reason, ...(result.args || [])), "bad");
+    render();
+    return;
+  }
+
+  save();
+  toast(t("lostItemReturned", label, money(LOST_ITEM_TIP_CENTS)), "good");
+  render();
+}
+
 function setSpeed(speed) {
   if (state.auditOpen) return;
   state.speed = speed;
@@ -1091,6 +1724,8 @@ document.addEventListener("click", event => {
   else if (action === "pick-room") pickRoom(target.dataset.room);
   else if (action === "repair") { event.stopPropagation(); doRepair(target.dataset.room); }
   else if (action === "quickclean") { event.stopPropagation(); doQuickClean(target.dataset.room); }
+  else if (action === "inspect") { event.stopPropagation(); doInspect(target.dataset.room); }
+  else if (action === "return-item") { event.stopPropagation(); doReturnItem(target.dataset.item); }
   else if (action === "speed") setSpeed(Number(target.dataset.speed));
 });
 
@@ -1109,6 +1744,7 @@ el.clearBtn.addEventListener("click", () => {
   setHint("");
   render();
 });
+el.blacklistBtn.addEventListener("click", doBlacklist);
 el.langBtn.addEventListener("click", toggleLanguage);
 el.newBtn.addEventListener("click", newGame);
 el.auditOk.addEventListener("click", dismissAudit);
@@ -1175,7 +1811,15 @@ if (typeof document !== "undefined" && document.getElementById("roomsGrid")) {
 }
 
 /* Exposed for debugging / automated checks. */
-window.HotelProto = { Model, get state() { return state; }, save, load, render, createState, money, t };
+window.HotelProto = {
+  Model,
+  get state() { return state; },
+  save, load, render, createState, money, t, pickGuest, pickRoom,
+  constants: {
+    OTA_COMMISSION_RATE, VIP_BUDGET_MULTIPLIER, MAX_EXTRAS_PER_STAY, REVIEW_WINDOW,
+    LOST_ITEM_TIP_CENTS, INSPECTION_BONUS, EXTRA_CATALOG, PREFERENCES, LOST_ITEM_TYPES
+  }
+};
 </script>
 </body>
 </html>
