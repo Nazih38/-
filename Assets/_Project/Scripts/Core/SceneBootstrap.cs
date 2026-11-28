@@ -871,9 +871,7 @@ namespace HotelTycoon.Core
 
             if (field == null)
             {
-                Debug.LogError("[SceneBootstrap] Field '" + fieldName + "' was not found on " +
-                               target.GetType().Name + ".");
-                return;
+                throw new MissingFieldException(target.GetType().FullName, fieldName);
             }
 
             field.SetValue(target, value);
