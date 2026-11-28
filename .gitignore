@@ -14,6 +14,8 @@
 
 # Unity generates these on project open; they are not source files.
 *.csproj
+# Keep the headless QA test project tracked so `dotnet run --project .qa/Qa.csproj` works out of the box.
+!.qa/Qa.csproj
 *.unityproj
 *.sln
 *.suo
