@@ -40,6 +40,23 @@ namespace HotelTycoon.Hotel
         /// <summary>Reputation needed before the floor 2 expansion can be bought.</summary>
         public const float FloorTwoRequiredStars = 3.5f;
 
+        private Func<decimal, decimal> _rateCalculator;
+
+        public void SetRateCalculator(Func<decimal, decimal> calculator)
+        {
+            _rateCalculator = calculator;
+        }
+
+        public decimal GetEffectiveNightlyRate(RoomController room)
+        {
+            if (room == null)
+            {
+                return 0m;
+            }
+
+            return _rateCalculator != null ? _rateCalculator(room.NightlyRate) : room.NightlyRate;
+        }
+        
         [Header("Rooms")]
         [Tooltip("Parent of every RoomController. Defaults to this transform.")]
         [SerializeField] private Transform _roomsRoot;
@@ -519,7 +536,7 @@ namespace HotelTycoon.Hotel
                 return false;
             }
 
-            decimal stayTotal = room.NightlyRate * guest.nights;
+            decimal stayTotal = GetEffectiveNightlyRate(room) * guest.nights;
             if ((decimal)guest.budget < stayTotal)
             {
                 failure = CheckInFailureReason.CannotAfford;
