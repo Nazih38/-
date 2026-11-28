@@ -42,6 +42,21 @@ namespace HotelTycoon.AI
         [SerializeField, Min(1)] private int _maxNights = 3;
         [SerializeField, Min(1)] private int _maxPartySize = 3;
 
+        [Header("Phase 2 profile mix")]
+        [Tooltip("Share of arrivals that are VIPs. VIPs pay more and care about preferences.")]
+        [SerializeField, Range(0f, 1f)] private float _vipChance = 0.2f;
+
+        [Tooltip("Share of arrivals booked through an OTA (10% commission).")]
+        [SerializeField, Range(0f, 1f)] private float _otaChance = 0.4f;
+
+        [Tooltip("How much more a VIP is willing to spend on the room.")]
+        [SerializeField, Min(1f)] private float _vipBudgetMultiplier = 1.5f;
+
+        [Header("Reputation pacing")]
+        [Tooltip("Arrival interval multiplier at 1 star and at 5 stars. Reputation drives demand.")]
+        [SerializeField] private float _intervalAtOneStar = 1.35f;
+        [SerializeField] private float _intervalAtFiveStars = 0.75f;
+
         private HotelManager _hotel;
         private TimeManager _time;
         private Coroutine _spawnRoutine;
@@ -93,7 +108,22 @@ namespace HotelTycoon.AI
                     SpawnGuest();
                 }
 
-                yield return new WaitForSeconds(_secondsBetweenGuests);
+                yield return new WaitForSeconds(EffectiveSpawnInterval);
+            }
+        }
+
+        /// <summary>
+        /// Reputation drives demand: a five star hotel fills faster than a one star one.
+        /// Read once per spawn instead of every frame.
+        /// </summary>
+        public float EffectiveSpawnInterval
+        {
+            get
+            {
+                float stars = _hotel != null ? Mathf.Clamp(_hotel.StarRating, 1f, 5f) : 3f;
+                float t = (stars - 1f) / 4f;
+                float multiplier = Mathf.Lerp(_intervalAtOneStar, _intervalAtFiveStars, t);
+                return Mathf.Max(1f, _secondsBetweenGuests * multiplier);
             }
         }
 
@@ -175,6 +205,19 @@ namespace HotelTycoon.AI
             decimal averageRate = _hotel != null ? _hotel.AverageNightlyRate : 100m;
             float budget = (float)averageRate * nights * UnityEngine.Random.Range(1.05f, 1.6f);
 
+            bool isVip = UnityEngine.Random.value < _vipChance;
+            GuestPreference preference = PickPreference(isVip);
+            BookingChannel channel = UnityEngine.Random.value < _otaChance
+                ? BookingChannel.OtaBookNow
+                : BookingChannel.WalkIn;
+
+            // VIPs are willing to pay well above the rack rate, which is what lets the
+            // player justify holding the suite for them.
+            if (isVip)
+            {
+                budget *= _vipBudgetMultiplier;
+            }
+
             return new GuestData
             {
                 guestId = Guid.NewGuid().ToString("N"),
@@ -186,8 +229,30 @@ namespace HotelTycoon.AI
                 state = GuestState.Waiting,
                 roomId = string.Empty,
                 arrivalDay = arrivalDay,
-                departureDay = arrivalDay + nights
+                departureDay = arrivalDay + nights,
+                isVip = isVip,
+                preference = preference,
+                channel = channel
             };
+        }
+
+        /// <summary>VIPs always want something; regular guests usually do not mind.</summary>
+        private GuestPreference PickPreference(bool isVip)
+        {
+            if (!isVip && UnityEngine.Random.value < 0.45f)
+            {
+                return GuestPreference.None;
+            }
+
+            switch (UnityEngine.Random.Range(0, 3))
+            {
+                case 0:
+                    return GuestPreference.HighFloor;
+                case 1:
+                    return GuestPreference.QuietRoom;
+                default:
+                    return GuestPreference.SuiteOnly;
+            }
         }
 
         private string BuildName()

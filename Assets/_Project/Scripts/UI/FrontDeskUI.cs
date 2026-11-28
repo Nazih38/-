@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text;
 using HotelTycoon.AI;
 using HotelTycoon.Core;
 using HotelTycoon.Hotel;
@@ -33,6 +34,7 @@ namespace HotelTycoon.UI
         [SerializeField] private TMP_Text _roomText;
         [SerializeField] private TMP_Text _statusText;
         [SerializeField] private TMP_Text _hintText;
+        [SerializeField] private TMP_Text _lostFoundText;
 
         [Header("Buttons")]
         [SerializeField] private Button _prevGuestButton;
@@ -41,9 +43,14 @@ namespace HotelTycoon.UI
         [SerializeField] private Button _nextRoomButton;
         [SerializeField] private Button _checkInButton;
         [SerializeField] private Button _closeButton;
+        [SerializeField] private Button _blacklistButton;
+        [SerializeField] private Button _inspectButton;
+        [SerializeField] private Button _returnLostItemButton;
 
         private readonly List<GuestData> _guests = new List<GuestData>();
         private readonly List<RoomController> _rooms = new List<RoomController>();
+        private readonly List<LostItemData> _lostItems = new List<LostItemData>();
+        private readonly StringBuilder _lostFoundBuilder = new StringBuilder(256);
 
         private HotelManager _hotel;
         private LocalizationManager _localization;
@@ -65,6 +72,8 @@ namespace HotelTycoon.UI
             if (_hotel != null)
             {
                 _hotel.HotelStateChanged += HandleHotelStateChanged;
+                _hotel.LostItemRegistered += HandleLostItemChanged;
+                _hotel.LostItemReturned += HandleLostItemReturned;
             }
 
             if (_localization != null)
@@ -85,6 +94,8 @@ namespace HotelTycoon.UI
             if (_hotel != null)
             {
                 _hotel.HotelStateChanged -= HandleHotelStateChanged;
+                _hotel.LostItemRegistered -= HandleLostItemChanged;
+                _hotel.LostItemReturned -= HandleLostItemReturned;
             }
 
             if (_localization != null)
@@ -227,7 +238,95 @@ namespace HotelTycoon.UI
             }
         }
 
+        private void OnBlacklistGuest()
+        {
+            if (_hotel == null || _localization == null)
+            {
+                return;
+            }
+
+            GuestData guest = CurrentGuest;
+            if (guest == null)
+            {
+                SetStatusText(_localization.Get(LocKeys.FailNoGuest));
+                return;
+            }
+
+            if (_hotel.BlacklistGuest(guest))
+            {
+                SetStatusText(_localization.Get(LocKeys.NoticeBlacklisted, guest.fullName));
+                RefreshLists();
+            }
+        }
+
+        private void OnInspectRoom()
+        {
+            if (_hotel == null || _localization == null)
+            {
+                return;
+            }
+
+            RoomController room = CurrentRoom;
+            if (room == null)
+            {
+                SetStatusText(_localization.Get(LocKeys.FailNoRoom));
+                return;
+            }
+
+            SetStatusText(_hotel.TryInspectRoom(room)
+                ? _localization.Get(LocKeys.NoticeInspected, room.RoomNumber)
+                : _localization.Get(LocKeys.FailRoomBusy));
+
+            RefreshLabels();
+        }
+
+        private void OnReturnLostItem()
+        {
+            if (_hotel == null || _localization == null)
+            {
+                return;
+            }
+
+            _hotel.CopyOpenLostItems(_lostItems);
+
+            if (_lostItems.Count == 0)
+            {
+                SetStatusText(_localization.Get(LocKeys.FrontDeskLostFoundEmpty));
+                RefreshLabels();
+                return;
+            }
+
+            LostItemData item = _lostItems[0];
+            LostItemReturnResult result = _hotel.ReturnLostItem(item.itemId);
+
+            if (result == LostItemReturnResult.Returned)
+            {
+                SetStatusText(_localization.Get(
+                    LocKeys.NoticeLostItemReturned,
+                    _localization.Get(item.ToLocKey()),
+                    CurrencyFormatter.Format(_hotel.LostItemTip)));
+            }
+
+            RefreshLabels();
+        }
+
         // ----- Refresh -------------------------------------------------------
+
+        private void HandleLostItemChanged(LostItemData item)
+        {
+            if (_isOpen)
+            {
+                RefreshLostFound();
+            }
+        }
+
+        private void HandleLostItemReturned(LostItemData item)
+        {
+            if (_isOpen)
+            {
+                RefreshLostFound();
+            }
+        }
 
         private void HandleHotelStateChanged()
         {
@@ -288,13 +387,7 @@ namespace HotelTycoon.UI
             if (_guestText != null)
             {
                 _guestText.text = guest != null
-                    ? _localization.Get(
-                        LocKeys.FrontDeskGuestLine,
-                        guest.fullName,
-                        guest.partySize,
-                        guest.nights,
-                        Mathf.RoundToInt(guest.satisfaction),
-                        CurrencyFormatter.Format(guest.budget))
+                    ? BuildGuestLabel(guest)
                     : _localization.Get(LocKeys.FrontDeskNoGuest);
             }
 
@@ -302,14 +395,11 @@ namespace HotelTycoon.UI
             if (_roomText != null)
             {
                 _roomText.text = room != null
-                    ? _localization.Get(
-                        LocKeys.FrontDeskRoomLine,
-                        room.RoomNumber,
-                        _localization.Get(room.Type.ToLocKey()),
-                        CurrencyFormatter.Format(room.NightlyRate),
-                        room.MaxOccupancy)
+                    ? BuildRoomLabel(room)
                     : _localization.Get(LocKeys.FrontDeskNoRoom);
             }
+
+            RefreshLostFound();
 
             if (_prevGuestButton != null)
             {
@@ -334,6 +424,117 @@ namespace HotelTycoon.UI
             if (_checkInButton != null)
             {
                 _checkInButton.interactable = guest != null && room != null;
+            }
+
+            if (_blacklistButton != null)
+            {
+                _blacklistButton.interactable = _hotel != null && guest != null && !_hotel.IsBlacklisted(guest);
+            }
+
+            if (_inspectButton != null)
+            {
+                _inspectButton.interactable = room != null && room.Status == RoomStatus.Vacant && !room.IsInspected;
+            }
+
+            if (_returnLostItemButton != null)
+            {
+                _returnLostItemButton.interactable = _lostItems.Count > 0;
+            }
+        }
+
+        /// <summary>
+        /// One guest card: identity line, then preference, booking channel and any
+        /// incidentals already on the folio. VIPs are flagged in front of the name.
+        /// </summary>
+        private string BuildGuestLabel(GuestData guest)
+        {
+            StringBuilder builder = new StringBuilder(192);
+
+            if (guest.isVip)
+            {
+                builder.Append(_localization.Get(LocKeys.FrontDeskVip)).Append(" · ");
+            }
+
+            builder.Append(_localization.Get(
+                LocKeys.FrontDeskGuestLine,
+                guest.fullName,
+                guest.partySize,
+                guest.nights,
+                Mathf.RoundToInt(guest.satisfaction),
+                CurrencyFormatter.Format(guest.budget)));
+
+            builder.Append('\n');
+            builder.Append(_localization.Get(LocKeys.FrontDeskPreferenceLine,
+                _localization.Get(guest.preference.ToLocKey())));
+            builder.Append("  ·  ");
+            builder.Append(_localization.Get(LocKeys.FrontDeskChannelLine,
+                _localization.Get(guest.channel.ToLocKey())));
+
+            FolioData folio = _hotel.GetFolio(guest.guestId);
+            if (folio != null && folio.ChargeCount > 0)
+            {
+                builder.Append('\n');
+                builder.Append(_localization.Get(LocKeys.FrontDeskFolioLine,
+                    CurrencyFormatter.Format(folio.ExtrasTotal)));
+            }
+
+            return builder.ToString();
+        }
+
+        private string BuildRoomLabel(RoomController room)
+        {
+            string label = _localization.Get(
+                LocKeys.FrontDeskRoomLine,
+                room.RoomNumber,
+                _localization.Get(room.Type.ToLocKey()),
+                CurrencyFormatter.Format(room.NightlyRate),
+                room.MaxOccupancy);
+
+            if (room.IsInspected)
+            {
+                label += "\n" + _localization.Get(LocKeys.FrontDeskInspected);
+            }
+
+            return label;
+        }
+
+        private void RefreshLostFound()
+        {
+            if (_hotel == null || _localization == null)
+            {
+                return;
+            }
+
+            _hotel.CopyOpenLostItems(_lostItems);
+
+            if (_lostFoundText == null)
+            {
+                return;
+            }
+
+            if (_lostItems.Count == 0)
+            {
+                _lostFoundText.text = _localization.Get(LocKeys.FrontDeskLostFoundEmpty);
+                return;
+            }
+
+            _lostFoundBuilder.Clear();
+            _lostFoundBuilder.Append(_localization.Get(LocKeys.FrontDeskLostFound, _lostItems.Count));
+
+            // Itemizing every find would overflow the panel, so only the next one is shown.
+            LostItemData next = _lostItems[0];
+            _lostFoundBuilder.Append('\n');
+            _lostFoundBuilder.Append(_localization.Get(
+                LocKeys.FrontDeskLostItemLine,
+                _localization.Get(next.ToLocKey()),
+                next.roomNumber,
+                next.guestName));
+
+            _lostFoundText.text = _lostFoundBuilder.ToString();
+
+            if (_returnLostItemButton != null)
+            {
+                _returnLostItemButton.interactable = true;
             }
         }
 
@@ -371,6 +572,8 @@ namespace HotelTycoon.UI
                     return _localization.Get(LocKeys.FailCannotAfford);
                 case CheckInFailureReason.GuestNotWaiting:
                     return _localization.Get(LocKeys.FailGuestGone);
+                case CheckInFailureReason.GuestBlacklisted:
+                    return _localization.Get(LocKeys.FailGuestBlacklisted);
                 default:
                     return string.Empty;
             }
@@ -409,6 +612,21 @@ namespace HotelTycoon.UI
             {
                 _closeButton.onClick.AddListener(Close);
             }
+
+            if (_blacklistButton != null)
+            {
+                _blacklistButton.onClick.AddListener(OnBlacklistGuest);
+            }
+
+            if (_inspectButton != null)
+            {
+                _inspectButton.onClick.AddListener(OnInspectRoom);
+            }
+
+            if (_returnLostItemButton != null)
+            {
+                _returnLostItemButton.onClick.AddListener(OnReturnLostItem);
+            }
         }
 
         private void UnwireButtons()
@@ -441,6 +659,21 @@ namespace HotelTycoon.UI
             if (_closeButton != null)
             {
                 _closeButton.onClick.RemoveListener(Close);
+            }
+
+            if (_blacklistButton != null)
+            {
+                _blacklistButton.onClick.RemoveListener(OnBlacklistGuest);
+            }
+
+            if (_inspectButton != null)
+            {
+                _inspectButton.onClick.RemoveListener(OnInspectRoom);
+            }
+
+            if (_returnLostItemButton != null)
+            {
+                _returnLostItemButton.onClick.RemoveListener(OnReturnLostItem);
             }
         }
     }

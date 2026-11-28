@@ -169,10 +169,10 @@ namespace HotelTycoon.Core
             rooms.transform.SetParent(t, false);
             roomsRoot = rooms.transform;
 
-            CreateRoom(roomsRoot, "Room_101", "101", RoomType.Single, 1, 89f, -1.8f, 1.8f);
-            CreateRoom(roomsRoot, "Room_102", "102", RoomType.Double, 2, 135f, -1.8f, 5.2f);
-            CreateRoom(roomsRoot, "Room_201", "201", RoomType.Double, 2, 149f, 1.8f, 1.8f);
-            CreateRoom(roomsRoot, "Room_202", "202", RoomType.Suite, 4, 249f, 1.8f, 5.2f);
+            CreateRoom(roomsRoot, "Room_101", "101", RoomType.Single, 1, 89f, 1, -1.8f, 1.8f);
+            CreateRoom(roomsRoot, "Room_102", "102", RoomType.Double, 2, 135f, 1, -1.8f, 5.2f);
+            CreateRoom(roomsRoot, "Room_201", "201", RoomType.Double, 2, 149f, 2, 1.8f, 1.8f);
+            CreateRoom(roomsRoot, "Room_202", "202", RoomType.Suite, 4, 249f, 2, 1.8f, 5.2f);
 
             // --- Waypoints for the guest spawner -----------------------------
             spawnPoint = CreateMarker("SpawnPoint", t, new Vector3(0f, 0f, -8.8f));
@@ -211,6 +211,7 @@ namespace HotelTycoon.Core
             RoomType type,
             int maxOccupancy,
             float nightlyRate,
+            int floor,
             float x,
             float z)
         {
@@ -238,7 +239,9 @@ namespace HotelTycoon.Core
 
             room.Data.roomId = "room_" + roomNumber;
             room.Data.roomNumber = roomNumber;
-            room.Data.floor = 1;
+
+            // Floor matters for gameplay: VIPs who ask for a high floor judge this value.
+            room.Data.floor = floor;
             room.Data.roomType = type;
             room.Data.maxOccupancy = maxOccupancy;
             room.Data.nightlyRate = nightlyRate;
@@ -424,7 +427,9 @@ namespace HotelTycoon.Core
             TMP_Text occupancyText = CreateText(bar.transform, "OccupancyText", "Rooms 0/0", 22f,
                 TextAlignmentOptions.Left, TextColor, AnchorLeft(), AnchorLeft(), new Vector2(640f, -16f), new Vector2(1040f, 16f));
             TMP_Text housekeepingText = CreateText(bar.transform, "HousekeepingText", "Housekeeping queue: 0", 22f,
-                TextAlignmentOptions.Left, TextColor, AnchorLeft(), AnchorLeft(), new Vector2(1060f, -16f), new Vector2(1520f, 16f));
+                TextAlignmentOptions.Left, TextColor, AnchorLeft(), AnchorLeft(), new Vector2(1000f, -16f), new Vector2(1330f, 16f));
+            TMP_Text starsText = CreateText(bar.transform, "StarsText", "Hotel 3.0/5 ★", 22f,
+                TextAlignmentOptions.Left, AccentColor, AnchorLeft(), AnchorLeft(), new Vector2(1340f, -16f), new Vector2(1640f, 16f));
             TMP_Text speedText = CreateText(bar.transform, "SpeedText", "Speed: Normal", 22f,
                 TextAlignmentOptions.Right, MutedTextColor, AnchorRight(), AnchorRight(), new Vector2(-260f, -16f), new Vector2(-24f, 16f));
 
@@ -441,6 +446,7 @@ namespace HotelTycoon.Core
             SetField(hud, "_moneyText", moneyText);
             SetField(hud, "_occupancyText", occupancyText);
             SetField(hud, "_housekeepingText", housekeepingText);
+            SetField(hud, "_starsText", starsText);
             SetField(hud, "_speedText", speedText);
             SetField(hud, "_promptText", promptText);
             SetField(hud, "_notificationText", notificationText);
@@ -452,7 +458,7 @@ namespace HotelTycoon.Core
             deskDim.raycastTarget = true;
 
             Image deskWindow = CreateImage("Window", deskPanel, PanelColor,
-                AnchorCenter(), AnchorCenter(), new Vector2(-480f, -310f), new Vector2(480f, 310f));
+                AnchorCenter(), AnchorCenter(), new Vector2(-480f, -360f), new Vector2(480f, 360f));
 
             TMP_Text deskTitle = CreateText(deskWindow.transform, "Title", "Front Desk", 36f,
                 TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(28f, -74f), new Vector2(600f, -22f));
@@ -485,6 +491,20 @@ namespace HotelTycoon.Core
             Button closeButton = CreateButton(deskWindow.transform, "CloseButton", "Close", ButtonQuietColor,
                 AnchorBottomLeft(), AnchorBottomLeft(), new Vector2(28f, 108f), new Vector2(178f, 168f), 24f);
 
+            // --- Phase 2 front desk controls ----------------------------------
+            // Blacklist the selected guest, inspect the selected room, and return a
+            // lost item. Lost & found has its own list because it is not per-room.
+            Button blacklistButton = CreateButton(deskWindow.transform, "BlacklistButton", "Blacklist", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(28f, -346f), new Vector2(198f, -302f), 20f);
+            Button returnItemButton = CreateButton(deskWindow.transform, "ReturnLostItemButton", "Return", ButtonQuietColor,
+                AnchorTopRight(), AnchorTopRight(), new Vector2(-300f, -346f), new Vector2(-28f, -302f), 20f);
+            Button inspectButton = CreateButton(deskWindow.transform, "InspectButton", "Inspect room", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(28f, -392f), new Vector2(198f, -348f), 20f);
+
+            TMP_Text deskLostFound = CreateText(deskWindow.transform, "LostFoundText", string.Empty, 19f,
+                TextAlignmentOptions.TopLeft, MutedTextColor, AnchorTopLeft(), AnchorTopLeft(),
+                new Vector2(210f, -474f), new Vector2(740f, -352f));
+
             frontDeskUI = controllers.gameObject.AddComponent<FrontDeskUI>();
             SetField(frontDeskUI, "_panel", deskPanel.gameObject);
             SetField(frontDeskUI, "_player", player);
@@ -500,6 +520,10 @@ namespace HotelTycoon.Core
             SetField(frontDeskUI, "_nextRoomButton", roomNext);
             SetField(frontDeskUI, "_checkInButton", checkInButton);
             SetField(frontDeskUI, "_closeButton", closeButton);
+            SetField(frontDeskUI, "_lostFoundText", deskLostFound);
+            SetField(frontDeskUI, "_blacklistButton", blacklistButton);
+            SetField(frontDeskUI, "_returnLostItemButton", returnItemButton);
+            SetField(frontDeskUI, "_inspectButton", inspectButton);
             deskPanel.gameObject.SetActive(false);
 
             // --- Night audit ---------------------------------------------------
@@ -509,19 +533,36 @@ namespace HotelTycoon.Core
             auditDim.raycastTarget = true;
 
             Image auditWindow = CreateImage("Window", auditPanel, PanelColor,
-                AnchorCenter(), AnchorCenter(), new Vector2(-380f, -240f), new Vector2(380f, 240f));
+                AnchorCenter(), AnchorCenter(), new Vector2(-420f, -340f), new Vector2(420f, 340f));
 
             TMP_Text auditTitle = CreateText(auditWindow.transform, "Title", "Night audit", 34f,
-                TextAlignmentOptions.Left, AccentColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -72f), new Vector2(600f, -22f));
+                TextAlignmentOptions.Left, AccentColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -72f), new Vector2(700f, -22f));
 
+            // Left column: occupancy and the night's gross figures.
             TMP_Text auditOccupancy = CreateText(auditWindow.transform, "OccupancyText", string.Empty, 22f,
-                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -130f), new Vector2(700f, -96f));
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -128f), new Vector2(360f, -96f));
+            TMP_Text auditSellable = CreateText(auditWindow.transform, "SellableText", string.Empty, 19f,
+                TextAlignmentOptions.Left, MutedTextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -168f), new Vector2(360f, -136f));
             TMP_Text auditRoomNights = CreateText(auditWindow.transform, "RoomNightsText", string.Empty, 22f,
-                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -172f), new Vector2(700f, -138f));
-            TMP_Text auditRevenue = CreateText(auditWindow.transform, "RevenueText", string.Empty, 22f,
-                TextAlignmentOptions.Left, GoodColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -214f), new Vector2(700f, -180f));
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -208f), new Vector2(360f, -176f));
             TMP_Text auditGuests = CreateText(auditWindow.transform, "GuestsText", string.Empty, 22f,
-                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -256f), new Vector2(700f, -222f));
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -248f), new Vector2(360f, -216f));
+            TMP_Text auditRevenue = CreateText(auditWindow.transform, "RevenueText", string.Empty, 22f,
+                TextAlignmentOptions.Left, GoodColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -288f), new Vector2(360f, -256f));
+            TMP_Text auditExtras = CreateText(auditWindow.transform, "ExtrasText", string.Empty, 22f,
+                TextAlignmentOptions.Left, GoodColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -328f), new Vector2(360f, -296f));
+
+            // Right column: the PMS KPIs and the P&L.
+            TMP_Text auditAdr = CreateText(auditWindow.transform, "AdrText", string.Empty, 22f,
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(380f, -128f), new Vector2(790f, -96f));
+            TMP_Text auditRevPar = CreateText(auditWindow.transform, "RevParText", string.Empty, 22f,
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(380f, -168f), new Vector2(790f, -136f));
+            TMP_Text auditCommission = CreateText(auditWindow.transform, "CommissionText", string.Empty, 22f,
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(380f, -208f), new Vector2(790f, -176f));
+            TMP_Text auditMaintenance = CreateText(auditWindow.transform, "MaintenanceText", string.Empty, 22f,
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(380f, -248f), new Vector2(790f, -216f));
+            TMP_Text auditNetProfit = CreateText(auditWindow.transform, "NetProfitText", string.Empty, 24f,
+                TextAlignmentOptions.Left, AccentColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(380f, -296f), new Vector2(790f, -258f));
 
             TMP_Text auditHint = CreateText(auditWindow.transform, "HintText", string.Empty, 18f,
                 TextAlignmentOptions.Center, MutedTextColor, AnchorBottomLeft(), AnchorBottomRight(),
@@ -537,6 +578,13 @@ namespace HotelTycoon.Core
             SetField(nightAuditUI, "_roomNightsText", auditRoomNights);
             SetField(nightAuditUI, "_revenueText", auditRevenue);
             SetField(nightAuditUI, "_guestsText", auditGuests);
+            SetField(nightAuditUI, "_sellableText", auditSellable);
+            SetField(nightAuditUI, "_adrText", auditAdr);
+            SetField(nightAuditUI, "_revParText", auditRevPar);
+            SetField(nightAuditUI, "_extrasText", auditExtras);
+            SetField(nightAuditUI, "_commissionText", auditCommission);
+            SetField(nightAuditUI, "_maintenanceText", auditMaintenance);
+            SetField(nightAuditUI, "_netProfitText", auditNetProfit);
             SetField(nightAuditUI, "_hintText", auditHint);
             SetField(nightAuditUI, "_approveButton", approveButton);
             auditPanel.gameObject.SetActive(false);

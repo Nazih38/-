@@ -10,7 +10,13 @@ namespace HotelTycoon.Core
         Maintenance,
         Purchase,
         Payroll,
-        Other
+        Other,
+
+        /// <summary>Folio incidentals settled at check-out. Never mixed with room revenue.</summary>
+        ExtraRevenue,
+
+        /// <summary>OTA booking commission taken out of the room revenue.</summary>
+        Commission
     }
 
     /// <summary>Immutable record of one cash movement, used by UI and future analytics.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using HotelTycoon.AI;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
@@ -141,11 +142,17 @@ namespace HotelTycoon.Core
             if (_time != null)
             {
                 _time.NightAuditTriggered += HandleNightAuditTriggered;
+                _time.HourChanged += HandleHourChanged;
 
                 if (_hotel != null)
                 {
                     _time.CheckoutTimeTriggered += _hotel.ProcessScheduledCheckOuts;
                 }
+            }
+
+            if (_economy != null && _hotel != null)
+            {
+                _economy.TransactionRecorded += HandleTransactionRecorded;
             }
 
             if (_hotel != null)
@@ -154,6 +161,16 @@ namespace HotelTycoon.Core
                 _hotel.GuestRegistered += HandleGuestRegistered;
                 _hotel.GuestCheckedOut += HandleGuestCheckedOut;
                 _hotel.MaintenanceRequested += HandleMaintenanceRequested;
+                _hotel.CommissionCharged += HandleCommissionCharged;
+                _hotel.TipReceived += HandleTipReceived;
+                _hotel.FolioSettled += HandleFolioSettled;
+                _hotel.ExtraChargePosted += HandleExtraChargePosted;
+                _hotel.ReviewReceived += HandleReviewReceived;
+                _hotel.StarRatingChanged += HandleStarRatingChanged;
+                _hotel.LostItemRegistered += HandleLostItemRegistered;
+                _hotel.LostItemReturned += HandleLostItemReturned;
+                _hotel.GuestBlacklistedByDesk += HandleGuestBlacklisted;
+                _hotel.RoomInspected += HandleRoomInspected;
 
                 if (_housekeeping != null)
                 {
@@ -173,6 +190,11 @@ namespace HotelTycoon.Core
                 _housekeeping.CleaningCompleted += HandleCleaningCompleted;
                 _housekeeping.MaintenanceStarted += HandleMaintenanceStarted;
                 _housekeeping.MaintenanceCompleted += HandleMaintenanceCompleted;
+
+                if (_hotel != null)
+                {
+                    _housekeeping.LostItemFound += _hotel.RegisterLostItem;
+                }
             }
         }
 
@@ -188,11 +210,17 @@ namespace HotelTycoon.Core
             if (_time != null)
             {
                 _time.NightAuditTriggered -= HandleNightAuditTriggered;
+                _time.HourChanged -= HandleHourChanged;
 
                 if (_hotel != null)
                 {
                     _time.CheckoutTimeTriggered -= _hotel.ProcessScheduledCheckOuts;
                 }
+            }
+
+            if (_economy != null && _hotel != null)
+            {
+                _economy.TransactionRecorded -= HandleTransactionRecorded;
             }
 
             if (_hotel != null)
@@ -201,6 +229,16 @@ namespace HotelTycoon.Core
                 _hotel.GuestRegistered -= HandleGuestRegistered;
                 _hotel.GuestCheckedOut -= HandleGuestCheckedOut;
                 _hotel.MaintenanceRequested -= HandleMaintenanceRequested;
+                _hotel.CommissionCharged -= HandleCommissionCharged;
+                _hotel.TipReceived -= HandleTipReceived;
+                _hotel.FolioSettled -= HandleFolioSettled;
+                _hotel.ExtraChargePosted -= HandleExtraChargePosted;
+                _hotel.ReviewReceived -= HandleReviewReceived;
+                _hotel.StarRatingChanged -= HandleStarRatingChanged;
+                _hotel.LostItemRegistered -= HandleLostItemRegistered;
+                _hotel.LostItemReturned -= HandleLostItemReturned;
+                _hotel.GuestBlacklistedByDesk -= HandleGuestBlacklisted;
+                _hotel.RoomInspected -= HandleRoomInspected;
 
                 if (_housekeeping != null)
                 {
@@ -220,6 +258,11 @@ namespace HotelTycoon.Core
                 _housekeeping.CleaningCompleted -= HandleCleaningCompleted;
                 _housekeeping.MaintenanceStarted -= HandleMaintenanceStarted;
                 _housekeeping.MaintenanceCompleted -= HandleMaintenanceCompleted;
+
+                if (_hotel != null)
+                {
+                    _housekeeping.LostItemFound -= _hotel.RegisterLostItem;
+                }
             }
         }
 
@@ -362,6 +405,127 @@ namespace HotelTycoon.Core
             {
                 _economy.AddRevenue(amount, TransactionCategory.RoomRevenue, description);
             }
+        }
+
+        /// <summary>
+        /// The clock is the only thing that knows an hour passed; the hotel decides what
+        /// that means for folios. This keeps HotelManager free of a TimeManager reference.
+        /// </summary>
+        private void HandleHourChanged(int hour)
+        {
+            if (_hotel == null)
+            {
+                return;
+            }
+
+            _hotel.ProcessHourlyExtraCharges(hour);
+        }
+
+        /// <summary>
+        /// Mirrors maintenance spend into the hotel books so the audit can show a real
+        /// net profit. It never moves money: EconomyManager already did that.
+        /// </summary>
+        private void HandleTransactionRecorded(TransactionRecord record)
+        {
+            if (_hotel == null || record.Category != TransactionCategory.Maintenance || record.Amount >= 0m)
+            {
+                return;
+            }
+
+            _hotel.RecordMaintenanceSpend(-record.Amount);
+        }
+
+        private void HandleCommissionCharged(decimal amount, string description)
+        {
+            if (_economy != null)
+            {
+                _economy.TrySpend(amount, TransactionCategory.Commission, description);
+            }
+        }
+
+        private void HandleTipReceived(decimal amount, string description)
+        {
+            if (_economy != null)
+            {
+                _economy.AddRevenue(amount, TransactionCategory.Other, description);
+            }
+        }
+
+        private void HandleFolioSettled(GuestData guest, decimal total)
+        {
+            if (guest == null || total <= 0m)
+            {
+                return;
+            }
+
+            if (_economy != null)
+            {
+                _economy.AddRevenue(total, TransactionCategory.ExtraRevenue,
+                    $"Folio · {guest.fullName}");
+            }
+
+            Notify(LocKeys.NoticeFolioSettled, guest.fullName, CurrencyFormatter.Format(total));
+        }
+
+        private void HandleExtraChargePosted(GuestData guest, ExtraChargeType type, decimal amount)
+        {
+            Notify(LocKeys.NoticeExtraCharge, Label(type.ToLocKey()), CurrencyFormatter.Format(amount));
+        }
+
+        private void HandleReviewReceived(GuestReview review)
+        {
+            if (review != null)
+            {
+                Notify(LocKeys.NoticeReviewReceived, review.guestName, review.stars);
+            }
+        }
+
+        private void HandleStarRatingChanged(float stars)
+        {
+            Notify(LocKeys.NoticeStarsChanged,
+                stars.ToString("0.0", CultureInfo.InvariantCulture));
+        }
+
+        private void HandleLostItemRegistered(LostItemData item)
+        {
+            if (item != null)
+            {
+                Notify(LocKeys.NoticeLostItemFound, Label(item.ToLocKey()), item.roomNumber);
+            }
+        }
+
+        private void HandleLostItemReturned(LostItemData item)
+        {
+            if (item == null)
+            {
+                return;
+            }
+
+            decimal tip = _hotel != null ? _hotel.LostItemTip : 0m;
+            Notify(LocKeys.NoticeLostItemReturned, Label(item.ToLocKey()),
+                CurrencyFormatter.Format(tip));
+        }
+
+        private void HandleGuestBlacklisted(GuestData guest)
+        {
+            if (guest != null)
+            {
+                Notify(LocKeys.NoticeBlacklisted, guest.fullName);
+            }
+        }
+
+        private void HandleRoomInspected(RoomController room)
+        {
+            if (room != null)
+            {
+                Notify(LocKeys.NoticeInspected, room.RoomNumber);
+            }
+        }
+
+        /// <summary>Resolves a localization key for use as an argument inside a toast.</summary>
+        private string Label(string key)
+        {
+            return _localization != null ? _localization.Get(key) : key;
         }
 
         private void HandleMaintenanceRequested(RoomController room, string issueKey)

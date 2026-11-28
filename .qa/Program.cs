@@ -45,6 +45,10 @@ internal static class Program
     private static bool _autoApproveAudit = true;
     private static decimal _expectedBalance = StartingBalance;
     private static decimal _pendingRevenue;
+    private static decimal _pendingExtras;
+    private static decimal _pendingCommission;
+    private static decimal _tipsReceived;
+    private static int _extraChargeEvents;
     private static int _pendingNights;
     private static int _checkIns;
     private static int _checkOuts;
@@ -280,8 +284,11 @@ internal static class Program
 
         // ------------------------------------------------------------------
         Section("5b. SAVE / LOAD WHILE A ROOM IS UNDER REPAIR");
+        // Occupancy depends on the simulated demand, so wait for a room instead of assuming one.
+        bool foundVacantRoom = RunUntil(() => _hotel.Rooms.Any(r => r.Status == RoomStatus.Vacant), 240);
         RoomController repairRoom = _hotel.Rooms.FirstOrDefault(r => r.Status == RoomStatus.Vacant);
-        Check("A vacant room is available for the mid-repair test", repairRoom != null);
+        Check("A vacant room is available for the mid-repair test", foundVacantRoom && repairRoom != null,
+            repairRoom == null ? "no vacant room" : repairRoom.RoomNumber);
 
         if (repairRoom != null)
         {
@@ -420,10 +427,415 @@ internal static class Program
         Check("No unexpected errors were logged by the game code", _errors == 0, _errors + " errors");
 
         // ------------------------------------------------------------------
+        RunPhaseTwoChecks();
+
+        // ------------------------------------------------------------------
         Section("SIMULATION LOG");
         foreach (string line in Timeline) Console.WriteLine("  " + line);
 
         return Summary();
+    }
+
+    // ----- Phase 2 scenarios -----------------------------------------------
+
+    private static string _blacklistedName = string.Empty;
+
+    /// <summary>
+    /// Exercises the six Phase 2 features against the real managers: VIP preference
+    /// matching, blacklisting, folios and extras, the audit KPIs, lost & found,
+    /// reviews/star rating, inspection, and their save/load round-trip.
+    /// </summary>
+    private static void RunPhaseTwoChecks()
+    {
+        Section("8. PHASE 2 · PROFILES, FOLIOS, KPIs, LOST & FOUND, REVIEWS");
+
+        // The simulation drives the front desk automatically; these scenarios need to
+        // choose the guest and the room themselves.
+        _autoDesk = false;
+
+        RoomController suite = FreeRoom("202");
+        RoomController single = FreeRoom("101");
+        RoomController doubleRoom = FreeRoom("102");
+        RoomController highFloor = FreeRoom("201");
+
+        Check("All four rooms could be freed for the Phase 2 scenarios",
+            suite != null && single != null && doubleRoom != null && highFloor != null,
+            $"202={StateOf(suite)} 101={StateOf(single)} 102={StateOf(doubleRoom)} 201={StateOf(highFloor)}");
+
+        // --- VIP preference match ----------------------------------------
+        GuestData vip = SynthGuest(1, 900f);
+        vip.fullName = "VIP Probe";
+        vip.isVip = true;
+        vip.preference = GuestPreference.SuiteOnly;
+        float vipSatisfactionBefore = vip.satisfaction;
+
+        bool vipCheckedIn = suite != null && _hotel.TryCheckIn(vip, suite, out CheckInFailureReason _);
+        if (vipCheckedIn) RecordCheckIn(vip, suite);
+
+        Check("VIP with a suite preference checks into the suite", vipCheckedIn, StateOf(suite));
+        Check("VIP preference match is recorded on the profile",
+            vipCheckedIn && vip.preferenceMatched);
+        Check("A matched VIP preference lifts satisfaction by 14 points",
+            vipCheckedIn && Nearly(vip.satisfaction, Mathf.Min(100f, vipSatisfactionBefore + 14f)),
+            $"{vipSatisfactionBefore:0} -> {vip.satisfaction:0}");
+
+        Check("Preference rules: suite 202 satisfies SuiteOnly",
+            HotelManager.MatchesPreference(GuestPreference.SuiteOnly, suite));
+        Check("Preference rules: single 101 satisfies QuietRoom",
+            HotelManager.MatchesPreference(GuestPreference.QuietRoom, single));
+        Check("Preference rules: 201 is a high floor",
+            HotelManager.MatchesPreference(GuestPreference.HighFloor, highFloor));
+        Check("Preference rules: 102 is neither a suite nor a high floor",
+            !HotelManager.MatchesPreference(GuestPreference.SuiteOnly, doubleRoom) &&
+            !HotelManager.MatchesPreference(GuestPreference.HighFloor, doubleRoom));
+        Check("Preference rules: no preference always matches",
+            HotelManager.MatchesPreference(GuestPreference.None, doubleRoom));
+
+        // --- VIP ignored preference --------------------------------------
+        GuestData vipIgnored = SynthGuest(1, 400f);
+        vipIgnored.fullName = "VIP Ignored";
+        vipIgnored.isVip = true;
+        vipIgnored.preference = GuestPreference.SuiteOnly;
+        float ignoredBefore = vipIgnored.satisfaction;
+
+        bool ignoredIn = single != null && _hotel.TryCheckIn(vipIgnored, single, out CheckInFailureReason _);
+        if (ignoredIn) RecordCheckIn(vipIgnored, single);
+
+        Check("A VIP put in the wrong room is a preference mismatch",
+            ignoredIn && !vipIgnored.preferenceMatched);
+        Check("Ignoring a VIP preference costs 18 satisfaction points",
+            ignoredIn && Nearly(vipIgnored.satisfaction, ignoredBefore - 18f),
+            $"{ignoredBefore:0} -> {vipIgnored.satisfaction:0}");
+
+        if (ignoredIn)
+        {
+            _hotel.CheckOutRoom(single, vipIgnored);
+        }
+
+        // --- Blacklist ----------------------------------------------------
+        GuestData banned = SynthGuest(1, 900f);
+        banned.fullName = "Blacklist Probe";
+        _blacklistedName = banned.fullName;
+
+        Check("Blacklisting a guest from the front desk succeeds",
+            _hotel.BlacklistGuest(banned) && _hotel.IsBlacklisted(banned) && banned.isBlacklisted);
+        Check("The blacklist is published as a desk list", _hotel.Blacklist.Count >= 1,
+            _hotel.Blacklist.Count + " entries");
+
+        GuestData impostor = SynthGuest(1, 900f);
+        impostor.fullName = _blacklistedName;
+        Check("A new arrival with a blacklisted name is refused at check-in",
+            FailureOf(impostor, single) == CheckInFailureReason.GuestBlacklisted,
+            FailureOf(impostor, single).ToString());
+        Check("Blacklisting the same guest twice is a no-op",
+            !_hotel.BlacklistGuest(banned));
+
+        // --- Folio extras settled at check-out ----------------------------
+        RoomController folioRoom = FreeRoom("101");
+        GuestData folioGuest = SynthGuest(1, 500f);
+        folioGuest.fullName = "Folio Probe";
+        folioGuest.channel = BookingChannel.WalkIn;
+
+        decimal cashBeforeFolio = _economy.Balance;
+        int chargeEventsBefore = _extraChargeEvents;
+        bool folioCheckedIn = folioRoom != null && _hotel.TryCheckIn(folioGuest, folioRoom, out CheckInFailureReason _);
+        if (folioCheckedIn) RecordCheckIn(folioGuest, folioRoom);
+
+        Check("Walk-in check-in prepaid the full rate with no commission",
+            folioCheckedIn && _economy.Balance - cashBeforeFolio == 89m,
+            Money(_economy.Balance - cashBeforeFolio));
+
+        decimal minibar = _hotel.PostExtraCharge(folioGuest, ExtraChargeType.Minibar);
+        decimal laundry = _hotel.PostExtraCharge(folioGuest, ExtraChargeType.Laundry);
+
+        Check("Minibar $25.00 and laundry $18.00 post to the folio",
+            minibar == 25m && laundry == 18m, Money(minibar + laundry));
+        Check("Each extra charge raises an event", _extraChargeEvents == chargeEventsBefore + 2,
+            _extraChargeEvents.ToString());
+        Check("Folio extras are not collected before check-out",
+            _economy.Balance == cashBeforeFolio + 89m, Money(_economy.Balance - cashBeforeFolio));
+
+        if (folioCheckedIn)
+        {
+            _hotel.CheckOutRoom(folioRoom, folioGuest);
+        }
+
+        Check("Folio extras settle automatically at check-out (+$43.00)",
+            _economy.Balance == cashBeforeFolio + 89m + 43m,
+            Money(_economy.Balance - cashBeforeFolio));
+        Check("The folio is closed once it is settled", _hotel.GetFolio(folioGuest.guestId) == null);
+
+        // --- OTA commission ----------------------------------------------
+        RoomController otaRoom = FreeRoom("102");
+        GuestData otaGuest = SynthGuest(1, 700f);
+        otaGuest.fullName = "OTA Probe";
+        otaGuest.nights = 2;
+        otaGuest.channel = BookingChannel.OtaBookNow;
+
+        decimal cashBeforeOta = _economy.Balance;
+        bool otaCheckedIn = otaRoom != null && _hotel.TryCheckIn(otaGuest, otaRoom, out CheckInFailureReason _);
+        if (otaCheckedIn) RecordCheckIn(otaGuest, otaRoom);
+
+        Check("An OTA booking credits room revenue minus a 10% commission",
+            otaCheckedIn && _economy.Balance - cashBeforeOta == 270m - 27m,
+            Money(_economy.Balance - cashBeforeOta));
+        Check("The commission is booked separately from room revenue",
+            otaCheckedIn && _hotel.CommissionSinceAudit == _pendingCommission,
+            $"hotel {Money(_hotel.CommissionSinceAudit)} vs tracked {Money(_pendingCommission)}");
+        Check("Walk-in commission rate is zero", BookingChannel.WalkIn.CommissionOn(100m) == 0m);
+
+        // --- Inspection bonus --------------------------------------------
+        RoomController inspectRoom = FreeRoom("201");
+        bool markedInspected = inspectRoom != null && _hotel.TryInspectRoom(inspectRoom);
+        Check("A clean vacant room can be inspected", markedInspected && inspectRoom.IsInspected);
+        Check("Inspecting a dirtied or occupied room would be refused",
+            otaRoom == null || !_hotel.TryInspectRoom(otaRoom));
+
+        GuestData inspectedGuest = SynthGuest(1, 500f);
+        inspectedGuest.fullName = "Inspection Probe";
+        float inspectedSatisfactionBefore = inspectedGuest.satisfaction;
+        bool inspectedCheckedIn = inspectRoom != null && _hotel.TryCheckIn(inspectedGuest, inspectRoom, out CheckInFailureReason _);
+        if (inspectedCheckedIn) RecordCheckIn(inspectedGuest, inspectRoom);
+
+        Check("An inspected room lifts the next guest's satisfaction by 8 points",
+            inspectedCheckedIn && Nearly(inspectedGuest.satisfaction, inspectedSatisfactionBefore + 8f),
+            $"{inspectedSatisfactionBefore:0} -> {inspectedGuest.satisfaction:0}");
+        Check("The inspection flag is consumed by the arrival",
+            inspectRoom != null && !inspectRoom.IsInspected && inspectedGuest.roomWasInspected);
+
+        // --- Lost & found -------------------------------------------------
+        float starsBeforeTip = _hotel.StarRating;
+        int reviewsBeforeTip = _hotel.Reviews.Count;
+        decimal cashBeforeTip = _economy.Balance;
+
+        LostItemData foundItem = new LostItemData(
+            LostItemType.Watch, "202", "guest_lost", "Item Probe", _hotel.CurrentDay);
+        _hotel.RegisterLostItem(foundItem);
+
+        // Housekeeping may already have found items during the simulated days, so the
+        // test tracks the delta instead of assuming an empty lost & found.
+        int openItemsBeforeReturn = _hotel.OpenLostItemCount;
+        Check("A lost item found by housekeeping is listed at the desk",
+            openItemsBeforeReturn >= 1, openItemsBeforeReturn + " open items");
+        Check("Returning a lost item pays a $30.00 tip",
+            _hotel.ReturnLostItem(foundItem.itemId) == LostItemReturnResult.Returned &&
+            _economy.Balance - cashBeforeTip == 30m,
+            Money(_economy.Balance - cashBeforeTip));
+        Check("Returning a lost item adds a five star review",
+            _hotel.Reviews.Count == reviewsBeforeTip + 1 && _hotel.Reviews[0].stars == 5,
+            _hotel.Reviews.Count + " reviews");
+        Check("The star rating does not drop when an item is returned",
+            _hotel.StarRating >= starsBeforeTip, $"{starsBeforeTip:0.00} -> {_hotel.StarRating:0.00}");
+        Check("Returning the same item twice is refused",
+            _hotel.ReturnLostItem(foundItem.itemId) == LostItemReturnResult.AlreadyReturned);
+        Check("Returning an unknown item reports not-found",
+            _hotel.ReturnLostItem("does-not-exist") == LostItemReturnResult.NotFound);
+        Check("The returned item is no longer in the open list",
+            _hotel.OpenLostItemCount == openItemsBeforeReturn - 1,
+            $"{openItemsBeforeReturn} -> {_hotel.OpenLostItemCount} open items");
+
+        // --- Reviews & star rating ----------------------------------------
+        Check("Check-out produced reviews with 1-5 stars",
+            _hotel.Reviews.Count > 0 && _hotel.Reviews.All(r => r.stars >= 1 && r.stars <= 5),
+            _hotel.Reviews.Count + " reviews");
+        Check("Review comments are localization keys that resolve in English",
+            _hotel.Reviews.All(r => !string.IsNullOrEmpty(r.commentKey) && _loc.Get(r.commentKey) != r.commentKey));
+
+        string englishComment = _hotel.Reviews.Count > 0 ? _loc.Get(_hotel.Reviews[0].commentKey) : string.Empty;
+        _loc.SetLanguage(GameLanguage.Arabic);
+        string arabicComment = _hotel.Reviews.Count > 0 ? _loc.Get(_hotel.Reviews[0].commentKey) : string.Empty;
+        Check("Review comments are translated to Arabic",
+            !string.IsNullOrEmpty(arabicComment) && arabicComment != englishComment,
+            arabicComment);
+        _loc.SetLanguage(GameLanguage.English);
+
+        Check("The hotel star rating stays inside 1.0 - 5.0",
+            _hotel.StarRating >= 1f && _hotel.StarRating <= 5f, _hotel.StarRating.ToString("0.00"));
+        Check("Star bands map to the localized review keys",
+            GuestReview.CommentKeyForStars(5) == LocKeys.ReviewStars5 &&
+            GuestReview.CommentKeyForStars(1) == LocKeys.ReviewStars1);
+
+        // --- Arrival rate follows reputation ------------------------------
+        float baseInterval = GetField<float>(_spawner, "_secondsBetweenGuests");
+        float oneStarInterval = GetField<float>(_spawner, "_intervalAtOneStar");
+        float fiveStarInterval = GetField<float>(_spawner, "_intervalAtFiveStars");
+        float ratingT = (_hotel.StarRating - 1f) / 4f;
+        float expectedInterval = Mathf.Max(1f, baseInterval * Mathf.Lerp(oneStarInterval, fiveStarInterval, ratingT));
+
+        Check("Arrival interval is driven by the hotel star rating",
+            Nearly(_spawner.EffectiveSpawnInterval, expectedInterval),
+            $"{_hotel.StarRating:0.0} stars -> {_spawner.EffectiveSpawnInterval:0.00}s (base {baseInterval:0.0}s)");
+        Check("A better reputation means faster arrivals", fiveStarInterval < oneStarInterval,
+            oneStarInterval + " -> " + fiveStarInterval);
+        Check("VIPs are willing to pay more than the rack rate",
+            GetField<float>(_spawner, "_vipBudgetMultiplier") > 1f);
+
+        GuestAI probeGuest = _spawner.SpawnGuest();
+        bool probeProfileOk = probeGuest != null && probeGuest.Data != null &&
+            (probeGuest.Data.channel == BookingChannel.WalkIn ||
+             probeGuest.Data.channel == BookingChannel.OtaBookNow) &&
+            probeGuest.Data.preference >= GuestPreference.None &&
+            probeGuest.Data.preference <= GuestPreference.SuiteOnly;
+
+        Check("Spawned guests carry a valid channel and preference", probeProfileOk,
+            probeGuest == null ? "no guest" : probeGuest.Data.channel + "/" + probeGuest.Data.preference);
+
+        if (probeGuest != null)
+        {
+            _hotel.UnregisterGuest(probeGuest.Data);
+        }
+
+        // --- Audit KPI math -----------------------------------------------
+        NightAuditReport probe = new NightAuditReport(7, 2, 4, 4, 5, 3, 300m, 40m, 30m, 150m);
+        Check("ADR = room revenue / room nights sold", probe.Adr == 100m, Money(probe.Adr));
+        Check("RevPAR = room revenue / sellable rooms", probe.RevPar == 75m, Money(probe.RevPar));
+        Check("Occupancy uses sellable rooms", Nearly(probe.OccupancyRatio, 0.5f),
+            probe.OccupancyRatio.ToString("0.00"));
+        Check("Net daily profit = room + extras - maintenance - commission",
+            probe.NetProfit == 160m, Money(probe.NetProfit));
+
+        NightAuditReport outOfOrder = new NightAuditReport(7, 1, 4, 2, 1, 1, 100m, 0m, 0m, 0m);
+        Check("Out-of-order rooms are excluded from occupancy and RevPAR",
+            Nearly(outOfOrder.OccupancyRatio, 0.5f) && outOfOrder.RevPar == 50m,
+            $"{outOfOrder.OccupancyRatio:0.00} · {Money(outOfOrder.RevPar)}");
+        Check("A night with no room nights reports zero ADR (no divide by zero)",
+            new NightAuditReport(7, 0, 4, 4, 0, 0, 0m, 0m, 0m, 0m).Adr == 0m);
+
+        Check("All Phase 2 localization keys resolve in English",
+            AuditKeys(GameLanguage.English).Missing == 0, AuditKeys(GameLanguage.English).Missing + " missing");
+        Check("All Phase 2 localization keys resolve in Arabic",
+            AuditKeys(GameLanguage.Arabic).Missing == 0, AuditKeys(GameLanguage.Arabic).Missing + " missing");
+        _loc.SetLanguage(GameLanguage.English);
+
+        Check("The ledger still matches after the Phase 2 scenarios",
+            _economy.Balance == _expectedBalance,
+            $"{Money(_economy.Balance)} vs expected {Money(_expectedBalance)}");
+
+        // --- Save / load round-trip ----------------------------------------
+        Section("8i. PHASE 2 SAVE / LOAD");
+
+        RoomController inspectForSave = FreeRoom("101");
+        Check("A clean room is available to save an inspection flag",
+            inspectForSave != null && _hotel.TryInspectRoom(inspectForSave), StateOf(inspectForSave));
+
+        FolioData liveFolio = otaGuest != null ? _hotel.GetFolio(otaGuest.guestId) : null;
+        if (otaGuest != null)
+        {
+            _hotel.PostExtraCharge(otaGuest, ExtraChargeType.Breakfast);
+        }
+
+        int blacklistBefore = _hotel.Blacklist.Count;
+        int openItemsBefore = _hotel.OpenLostItemCount;
+        int reviewsBefore = _hotel.Reviews.Count;
+        float starsBefore = _hotel.StarRating;
+        decimal extrasBefore = _hotel.ExtrasSinceAudit;
+        decimal commissionBefore = _hotel.CommissionSinceAudit;
+        int folioChargesBefore = liveFolio != null ? liveFolio.ChargeCount : 0;
+        decimal folioTotalBefore = liveFolio != null ? liveFolio.ExtrasTotal : 0m;
+
+        _gm.SaveGame();
+
+        _errors += Debug.Errors.Count;
+        UnityRuntime.Reset();
+        SceneBootstrap.Build();
+        StepOnce();
+        Resolve();
+        Subscribe();
+
+        _restoring = true;
+        bool reloadedPhaseTwo = _gm.LoadGame();
+        _restoring = false;
+        _time.SetSpeed(GameSpeed.Fast);
+
+        Check("The Phase 2 save reloads", reloadedPhaseTwo);
+
+        GuestData bannedProbe = SynthGuest(1, 900f);
+        bannedProbe.fullName = _blacklistedName;
+        Check("Blacklist survives save/load",
+            _hotel.Blacklist.Count == blacklistBefore && _hotel.IsBlacklisted(bannedProbe),
+            _hotel.Blacklist.Count + " entries");
+        Check("Lost & found survives save/load",
+            _hotel.OpenLostItemCount == openItemsBefore, _hotel.OpenLostItemCount + " open items");
+        Check("Reviews survive save/load", _hotel.Reviews.Count == reviewsBefore,
+            _hotel.Reviews.Count + " reviews");
+        Check("The star rating survives save/load", Nearly(_hotel.StarRating, starsBefore),
+            $"{starsBefore:0.00} -> {_hotel.StarRating:0.00}");
+
+        RoomController restoredInspection = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == "101");
+        Check("The inspection flag survives save/load",
+            restoredInspection != null && restoredInspection.IsInspected,
+            StateOf(restoredInspection));
+
+        FolioData restoredFolio = otaGuest != null ? _hotel.GetFolio(otaGuest.guestId) : null;
+        Check("Folio extras survive save/load",
+            restoredFolio != null && restoredFolio.ChargeCount == folioChargesBefore &&
+            restoredFolio.ExtrasTotal == folioTotalBefore,
+            restoredFolio == null ? "folio missing" : Money(restoredFolio.ExtrasTotal));
+        Check("The audit P&L window survives save/load",
+            _hotel.ExtrasSinceAudit == extrasBefore && _hotel.CommissionSinceAudit == commissionBefore,
+            $"extras {Money(_hotel.ExtrasSinceAudit)} · commission {Money(_hotel.CommissionSinceAudit)}");
+
+        // --- Backward compatibility with a version 1 save -------------------
+        Section("8j. BACKWARD COMPATIBLE SAVE (v1)");
+
+        const string v1Json =
+            "{\"version\":1,\"day\":2,\"hour\":9,\"minute\":15,\"balanceCents\":123456," +
+            "\"language\":0,\"roomRevenueSinceAudit\":89.0,\"roomNightsSinceAudit\":1," +
+            "\"rooms\":[],\"guests\":[]}";
+
+        HotelSaveData legacy = JsonUtility.FromJson<HotelSaveData>(v1Json);
+        Check("A version 1 save parses", legacy != null && legacy.version == 1);
+        Check("New collections default to empty lists, never null",
+            legacy.folios != null && legacy.lostItems != null && legacy.reviews != null &&
+            legacy.blacklist != null);
+        Check("New scalar fields default cleanly",
+            legacy.starRating == 3.0 && legacy.starRatingBonus == 0.0 && legacy.extrasRevenueSinceAudit == 0.0,
+            legacy.starRating + " stars");
+
+        int errorsBeforeLegacy = Debug.Errors.Count;
+        _restoring = true;
+        _economy.ReadFrom(legacy);
+        _hotel.ReadFrom(legacy);
+        _restoring = false;
+
+        Check("Loading a v1 save applies balance and day without errors",
+            Debug.Errors.Count == errorsBeforeLegacy && _economy.Balance == 1234.56m && _hotel.CurrentDay == 2,
+            $"{Money(_economy.Balance)} · day {_hotel.CurrentDay} · {Debug.Errors.Count - errorsBeforeLegacy} new errors");
+        Check("A v1 save leaves the Phase 2 collections empty",
+            _hotel.Blacklist.Count == 0 && _hotel.Reviews.Count == 0 && _hotel.OpenLostItemCount == 0);
+
+        _autoDesk = true;
+    }
+
+    private static string StateOf(RoomController room)
+    {
+        return room == null ? "missing" : room.RoomNumber + "=" + room.Status;
+    }
+
+    private static bool Nearly(float left, float right)
+    {
+        return Mathf.Abs(left - right) < 0.01f;
+    }
+
+    /// <summary>
+    /// Hands a room back for a scenario: checks the guest out and waits for housekeeping.
+    /// Everything it changes runs through the normal events, so the ledger stays honest.
+    /// </summary>
+    private static RoomController FreeRoom(string roomNumber)
+    {
+        RoomController room = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == roomNumber);
+        if (room == null)
+        {
+            return null;
+        }
+
+        if (room.Status == RoomStatus.Occupied && room.CurrentGuest != null)
+        {
+            _hotel.CheckOutRoom(room, room.CurrentGuest);
+        }
+
+        RunUntil(() => room.Status == RoomStatus.Vacant, 180);
+        return room.Status == RoomStatus.Vacant ? room : null;
     }
 
     // ----- simulation plumbing ---------------------------------------------
@@ -513,13 +925,16 @@ internal static class Program
     {
         _checkIns++;
         decimal revenue = room.NightlyRate * guest.nights;
+        decimal commission = guest.channel.CommissionOn(revenue);
         _pendingRevenue += revenue;
+        _pendingCommission += commission;
         _pendingNights += Mathf.Max(1, guest.nights);
-        _expectedBalance += revenue;
+        _expectedBalance += revenue - commission;
         ExpectedDeparture[guest.guestId] = guest.arrivalDay + guest.nights;
 
         Log($"{Stamp()} check-in  {guest.fullName} -> room {room.RoomNumber} " +
-            $"({guest.nights}n, party {guest.partySize}) +{Money(revenue)}");
+            $"({guest.nights}n, party {guest.partySize}, {guest.channel}) +{Money(revenue)}" +
+            (commission > 0m ? $" -{Money(commission)} OTA" : string.Empty));
     }
 
     private static bool _checkoutsAtEleven = true;
@@ -570,14 +985,8 @@ internal static class Program
                 GuestData guest = room.CurrentGuest;
                 if (guest != null)
                 {
-                    decimal revenue = room.NightlyRate * guest.nights;
-                    _pendingRevenue += revenue;
-                    _pendingNights += Mathf.Max(1, guest.nights);
-                    _expectedBalance += revenue;
-                    _checkIns++;
-                    ExpectedDeparture[guest.guestId] = guest.arrivalDay + guest.nights;
-                    Log($"{Stamp()} check-in  {guest.fullName} -> room {room.RoomNumber} " +
-                        $"(UI button) +{Money(revenue)}");
+                    RecordCheckIn(guest, room);
+                    Log($"{Stamp()} check-in  {guest.fullName} via UI button");
                 }
 
                 return !string.IsNullOrEmpty(status.text);
@@ -626,17 +1035,46 @@ internal static class Program
             Log($"{Stamp()} check-out {guest.fullName} <- room {room.RoomNumber}");
         };
 
+        // Extras are settled at check-out and tips come from lost & found: both are cash
+        // the accounting below has to see, without asking the economy for its own numbers.
+        _hotel.FolioSettled += (guest, total) =>
+        {
+            _pendingExtras += total;
+            _expectedBalance += total;
+            Log($"{Stamp()} folio settled {guest.fullName} +{Money(total)}");
+        };
+
+        _hotel.TipReceived += (amount, description) =>
+        {
+            _tipsReceived += amount;
+            _expectedBalance += amount;
+            Log($"{Stamp()} tip received +{Money(amount)}");
+        };
+
+        _hotel.ExtraChargePosted += (guest, type, amount) =>
+        {
+            _extraChargeEvents++;
+            Log($"{Stamp()} extra posted {type} {Money(amount)} ({guest.fullName})");
+        };
+
         _hotel.NightAuditCompleted += report =>
         {
             Audits.Add(report);
             _pendingRevenueAtAudit.Add(_pendingRevenue);
             _pendingNightsAtAudit.Add(_pendingNights);
+            _pendingExtrasAtAudit.Add(_pendingExtras);
+            _pendingCommissionAtAudit.Add(_pendingCommission);
             _occupiedAtAudit.Add(report.occupiedRooms);
 
-            Log($"{Stamp()} AUDIT day {report.day} | occupied {report.occupiedRooms}/{report.totalRooms} | " +
-                $"roomNights {report.roomNights} | revenue {Money(report.RoomRevenue)}");
+            Log($"{Stamp()} AUDIT day {report.day} | occupied {report.occupiedRooms}/{report.SellableRooms} | " +
+                $"roomNights {report.roomNights} | revenue {Money(report.RoomRevenue)} | " +
+                $"extras {Money(report.ExtrasRevenue)} | commission {Money(report.Commission)} | " +
+                $"maintenance {Money(report.MaintenanceCosts)} | net {Money(report.NetProfit)} | " +
+                $"ADR {Money(report.Adr)} | RevPAR {Money(report.RevPar)}");
 
             _pendingRevenue = 0m;
+            _pendingExtras = 0m;
+            _pendingCommission = 0m;
             _pendingNights = 0;
         };
 
@@ -660,6 +1098,8 @@ internal static class Program
     }
 
     private static readonly List<decimal> _pendingRevenueAtAudit = new List<decimal>();
+    private static readonly List<decimal> _pendingExtrasAtAudit = new List<decimal>();
+    private static readonly List<decimal> _pendingCommissionAtAudit = new List<decimal>();
     private static readonly List<int> _pendingNightsAtAudit = new List<int>();
     private static readonly List<int> _occupiedAtAudit = new List<int>();
 

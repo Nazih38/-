@@ -22,6 +22,13 @@ namespace HotelTycoon.UI
         [SerializeField] private TMP_Text _roomNightsText;
         [SerializeField] private TMP_Text _revenueText;
         [SerializeField] private TMP_Text _guestsText;
+        [SerializeField] private TMP_Text _sellableText;
+        [SerializeField] private TMP_Text _adrText;
+        [SerializeField] private TMP_Text _revParText;
+        [SerializeField] private TMP_Text _extrasText;
+        [SerializeField] private TMP_Text _commissionText;
+        [SerializeField] private TMP_Text _maintenanceText;
+        [SerializeField] private TMP_Text _netProfitText;
         [SerializeField] private TMP_Text _hintText;
 
         [Header("Buttons")]
@@ -79,8 +86,49 @@ namespace HotelTycoon.UI
                 _occupancyText.text = _localization.Get(
                     LocKeys.NightAuditOccupancy,
                     report.occupiedRooms,
-                    report.totalRooms,
+                    report.SellableRooms,
                     percent);
+            }
+
+            if (_sellableText != null)
+            {
+                _sellableText.text = _localization.Get(LocKeys.NightAuditSellable, report.SellableRooms);
+            }
+
+            if (_adrText != null)
+            {
+                _adrText.text = _localization.Get(LocKeys.NightAuditAdr,
+                    CurrencyFormatter.Format(report.Adr));
+            }
+
+            if (_revParText != null)
+            {
+                _revParText.text = _localization.Get(LocKeys.NightAuditRevPar,
+                    CurrencyFormatter.Format(report.RevPar));
+            }
+
+            if (_extrasText != null)
+            {
+                _extrasText.text = _localization.Get(LocKeys.NightAuditExtras,
+                    CurrencyFormatter.Format(report.ExtrasRevenue));
+            }
+
+            if (_commissionText != null)
+            {
+                _commissionText.text = _localization.Get(LocKeys.NightAuditCommission,
+                    CurrencyFormatter.Format(report.Commission));
+            }
+
+            if (_maintenanceText != null)
+            {
+                _maintenanceText.text = _localization.Get(LocKeys.NightAuditMaintenance,
+                    CurrencyFormatter.Format(report.MaintenanceCosts));
+            }
+
+            if (_netProfitText != null)
+            {
+                _netProfitText.text = _localization.Get(LocKeys.NightAuditNetProfit,
+                    CurrencyFormatter.FormatSigned(report.NetProfit));
             }
 
             if (_roomNightsText != null)

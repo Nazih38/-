@@ -36,9 +36,21 @@ namespace HotelTycoon.Hotel
         [SerializeField] private Color _maintenanceColor = new Color(0.55f, 0.55f, 0.6f);
 
         private MaterialPropertyBlock _propertyBlock;
+        private bool _inspected;
 
         public RoomData Data => _data;
         public RoomStatus Status => _status;
+
+        /// <summary>
+        /// A clean room can be inspected once before the next arrival. The flag is
+        /// consumed at check-in and grants that guest a small satisfaction bonus.
+        /// </summary>
+        public bool IsInspected => _inspected;
+
+        /// <summary>Guests who are being checked in can be asked what they left behind.</summary>
+        public string LastGuestName { get; private set; } = string.Empty;
+
+        public string LastGuestId { get; private set; } = string.Empty;
         public string RoomId => _data.roomId;
         public string RoomNumber => _data.roomNumber;
         public RoomType Type => _data.roomType;
@@ -55,6 +67,9 @@ namespace HotelTycoon.Hotel
 
         /// <summary>guest is null when the room becomes empty.</summary>
         public event Action<RoomController, GuestData> GuestChanged;
+
+        /// <summary>room, isInspected.</summary>
+        public event Action<RoomController, bool> InspectionChanged;
 
         /// <summary>Forwarded to HotelManager so only it can authorize maintenance.</summary>
         public event Action<RoomController, string> MaintenanceRequested;
@@ -79,12 +94,21 @@ namespace HotelTycoon.Hotel
 
             RoomStatus previous = _status;
             _status = newStatus;
+
+            // An inspection only means something for a clean, sellable room.
+            if (newStatus != RoomStatus.Vacant)
+            {
+                ClearInspection();
+            }
+
             ApplyStatusVisual();
             StatusChanged?.Invoke(this, previous, newStatus);
         }
 
         public void AssignGuest(GuestData guest)
         {
+            // The inspection bonus is consumed by the guest who takes the room.
+            ClearInspection();
             CurrentGuest = guest;
             GuestChanged?.Invoke(this, guest);
         }
@@ -96,8 +120,35 @@ namespace HotelTycoon.Hotel
                 return;
             }
 
+            LastGuestId = CurrentGuest.guestId;
+            LastGuestName = CurrentGuest.fullName;
+
             CurrentGuest = null;
             GuestChanged?.Invoke(this, null);
+        }
+
+        /// <summary>Marks a clean room as inspected. Returns false when it is not possible.</summary>
+        public bool MarkInspected()
+        {
+            if (_status != RoomStatus.Vacant || _inspected)
+            {
+                return false;
+            }
+
+            _inspected = true;
+            InspectionChanged?.Invoke(this, true);
+            return true;
+        }
+
+        public void ClearInspection()
+        {
+            if (!_inspected)
+            {
+                return;
+            }
+
+            _inspected = false;
+            InspectionChanged?.Invoke(this, false);
         }
 
         public RoomSaveState CaptureState()
@@ -111,7 +162,10 @@ namespace HotelTycoon.Hotel
                 maxOccupancy = _data.maxOccupancy,
                 nightlyRate = _data.nightlyRate,
                 status = (int)_status,
-                guestId = CurrentGuest != null ? CurrentGuest.guestId : string.Empty
+                guestId = CurrentGuest != null ? CurrentGuest.guestId : string.Empty,
+                inspected = _inspected,
+                lastGuestId = LastGuestId,
+                lastGuestName = LastGuestName
             };
         }
 
@@ -134,8 +188,18 @@ namespace HotelTycoon.Hotel
             _data.maxOccupancy = state.maxOccupancy;
             _data.nightlyRate = state.nightlyRate;
             CurrentGuest = guest;
+            LastGuestId = state.lastGuestId ?? string.Empty;
+            LastGuestName = state.lastGuestName ?? string.Empty;
+            _inspected = false;
 
             SetStatus((RoomStatus)state.status);
+
+            // Applying a save must not fire an inspection event for a room the player
+            // never inspected, so the restored flag is set silently.
+            if (state.inspected && _status == RoomStatus.Vacant)
+            {
+                _inspected = true;
+            }
         }
 
         // ----- IInteractable -------------------------------------------------

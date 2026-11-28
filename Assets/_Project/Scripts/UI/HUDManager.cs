@@ -21,6 +21,7 @@ namespace HotelTycoon.UI
         [SerializeField] private TMP_Text _moneyText;
         [SerializeField] private TMP_Text _occupancyText;
         [SerializeField] private TMP_Text _housekeepingText;
+        [SerializeField] private TMP_Text _starsText;
         [SerializeField] private TMP_Text _speedText;
         [SerializeField] private TMP_Text _promptText;
         [SerializeField] private TMP_Text _notificationText;
@@ -73,6 +74,7 @@ namespace HotelTycoon.UI
             if (_hotel != null)
             {
                 _hotel.HotelStateChanged += RefreshOccupancy;
+                _hotel.StarRatingChanged += HandleStarRatingChanged;
             }
 
             if (_housekeeping != null)
@@ -142,6 +144,7 @@ namespace HotelTycoon.UI
             if (_hotel != null)
             {
                 _hotel.HotelStateChanged -= RefreshOccupancy;
+                _hotel.StarRatingChanged -= HandleStarRatingChanged;
             }
 
             if (_housekeeping != null)
@@ -207,6 +210,11 @@ namespace HotelTycoon.UI
             RefreshAll();
         }
 
+        private void HandleStarRatingChanged(float stars)
+        {
+            RefreshStars();
+        }
+
         // ----- Refresh ------------------------------------------------------
 
         public void RefreshAll()
@@ -215,6 +223,7 @@ namespace HotelTycoon.UI
             RefreshMoney();
             RefreshOccupancy();
             RefreshHousekeeping();
+            RefreshStars();
             RefreshSpeed();
         }
 
@@ -273,6 +282,18 @@ namespace HotelTycoon.UI
             _housekeepingText.text = _localization.Get(
                 LocKeys.HudHousekeeping,
                 _housekeeping.PendingCleaningCount);
+        }
+
+        private void RefreshStars()
+        {
+            if (_starsText == null || _hotel == null || _localization == null)
+            {
+                return;
+            }
+
+            _starsText.text = _localization.Get(
+                LocKeys.HudStars,
+                _hotel.StarRating.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
         }
 
         private void RefreshSpeed()

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HotelTycoon.AI;
+using HotelTycoon.Hotel;
 
 namespace HotelTycoon.Core
 {
@@ -19,6 +20,21 @@ namespace HotelTycoon.Core
         public float nightlyRate;
         public int status;
         public string guestId;
+
+        // Phase 2 additions. Missing in older saves, where they default to clean values.
+        public bool inspected;
+        public string lastGuestId = string.Empty;
+        public string lastGuestName = string.Empty;
+    }
+
+    /// <summary>One blacklisted guest. Names are matched as well as ids so the same
+    /// person cannot simply re-arrive with a fresh guest record.</summary>
+    [Serializable]
+    public sealed class BlacklistEntry
+    {
+        public string guestId = string.Empty;
+        public string guestName = string.Empty;
+        public int day = 1;
     }
 
     /// <summary>
@@ -29,7 +45,7 @@ namespace HotelTycoon.Core
     [Serializable]
     public sealed class HotelSaveData
     {
-        public int version = 1;
+        public int version = 2;
         public long savedAtUtcTicks;
 
         // Clock
@@ -46,8 +62,21 @@ namespace HotelTycoon.Core
         public double roomRevenueSinceAudit;
         public int roomNightsSinceAudit;
 
+        // Audit P&L lines for the current day (Phase 2). Defaults keep v1 saves valid.
+        public double extrasRevenueSinceAudit;
+        public double commissionSinceAudit;
+        public double maintenanceSinceAudit;
+
         // World state
         public List<RoomSaveState> rooms = new List<RoomSaveState>();
         public List<GuestData> guests = new List<GuestData>();
+
+        // Phase 2 world state
+        public List<FolioData> folios = new List<FolioData>();
+        public List<LostItemData> lostItems = new List<LostItemData>();
+        public List<GuestReview> reviews = new List<GuestReview>();
+        public List<BlacklistEntry> blacklist = new List<BlacklistEntry>();
+        public double starRating = 3.0;
+        public double starRatingBonus;
     }
 }

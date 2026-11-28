@@ -19,6 +19,7 @@ namespace HotelTycoon.Core
         public const string HudSpeedNormal = "hud.speed.normal";
         public const string HudSpeedFast = "hud.speed.fast";
         public const string HudSpeedUltra = "hud.speed.ultra";
+        public const string HudStars = "hud.stars";
 
         // Room status / interaction prompts
         public const string RoomStatusVacant = "room.status.vacant";
@@ -44,6 +45,17 @@ namespace HotelTycoon.Core
         public const string FrontDeskHint = "frontdesk.hint";
         public const string FrontDeskWaitingCount = "frontdesk.waitingCount";
         public const string FrontDeskSuccess = "frontdesk.success";
+        public const string FrontDeskVip = "frontdesk.vip";
+        public const string FrontDeskPreferenceLine = "frontdesk.preferenceLine";
+        public const string FrontDeskChannelLine = "frontdesk.channelLine";
+        public const string FrontDeskFolioLine = "frontdesk.folioLine";
+        public const string FrontDeskBlacklist = "frontdesk.blacklist";
+        public const string FrontDeskInspect = "frontdesk.inspect";
+        public const string FrontDeskInspected = "frontdesk.inspected";
+        public const string FrontDeskLostFound = "frontdesk.lostFound";
+        public const string FrontDeskLostFoundEmpty = "frontdesk.lostFoundEmpty";
+        public const string FrontDeskLostItemLine = "frontdesk.lostItemLine";
+        public const string FrontDeskReturnItem = "frontdesk.returnItem";
 
         // Night audit
         public const string NightAuditTitle = "audit.title";
@@ -53,6 +65,13 @@ namespace HotelTycoon.Core
         public const string NightAuditGuests = "audit.guests";
         public const string NightAuditHint = "audit.hint";
         public const string NightAuditApprove = "audit.approve";
+        public const string NightAuditSellable = "audit.sellable";
+        public const string NightAuditAdr = "audit.adr";
+        public const string NightAuditRevPar = "audit.revpar";
+        public const string NightAuditExtras = "audit.extras";
+        public const string NightAuditCommission = "audit.commission";
+        public const string NightAuditMaintenance = "audit.maintenance";
+        public const string NightAuditNetProfit = "audit.netProfit";
 
         // Gameplay notifications
         public const string NoticeGuestArrived = "notice.guestArrived";
@@ -66,6 +85,14 @@ namespace HotelTycoon.Core
         public const string NoticeSaved = "notice.saved";
         public const string NoticeLoaded = "notice.loaded";
         public const string NoticeNothingToLoad = "notice.noSave";
+        public const string NoticeBlacklisted = "notice.blacklisted";
+        public const string NoticeInspected = "notice.inspected";
+        public const string NoticeLostItemFound = "notice.lostItemFound";
+        public const string NoticeLostItemReturned = "notice.lostItemReturned";
+        public const string NoticeExtraCharge = "notice.extraCharge";
+        public const string NoticeFolioSettled = "notice.folioSettled";
+        public const string NoticeReviewReceived = "notice.reviewReceived";
+        public const string NoticeStarsChanged = "notice.starsChanged";
 
         // Check-in failure reasons
         public const string FailNoGuest = "fail.noGuest";
@@ -74,6 +101,32 @@ namespace HotelTycoon.Core
         public const string FailPartyTooLarge = "fail.partyTooLarge";
         public const string FailCannotAfford = "fail.cannotAfford";
         public const string FailGuestGone = "fail.guestGone";
+        public const string FailGuestBlacklisted = "fail.guestBlacklisted";
+
+        // Extra charges / lost & found / reviews / channels / preferences
+        public const string ExtraMinibar = "extras.minibar";
+        public const string ExtraLaundry = "extras.laundry";
+        public const string ExtraBreakfast = "extras.breakfast";
+
+        public const string LostItemWatch = "lostItem.watch";
+        public const string LostItemPhone = "lostItem.phone";
+        public const string LostItemPassport = "lostItem.passport";
+        public const string LostItemSunglasses = "lostItem.sunglasses";
+
+        public const string ReviewStars5 = "review.stars5";
+        public const string ReviewStars4 = "review.stars4";
+        public const string ReviewStars3 = "review.stars3";
+        public const string ReviewStars2 = "review.stars2";
+        public const string ReviewStars1 = "review.stars1";
+        public const string ReviewLostItemReturned = "review.lostItemReturned";
+
+        public const string PreferenceNone = "pref.none";
+        public const string PreferenceHighFloor = "pref.highFloor";
+        public const string PreferenceQuietRoom = "pref.quietRoom";
+        public const string PreferenceSuiteOnly = "pref.suiteOnly";
+
+        public const string ChannelWalkIn = "channel.walkIn";
+        public const string ChannelOta = "channel.ota";
 
         // Maintenance task descriptions
         public const string MaintenanceGuestReported = "maintenance.guestReported";

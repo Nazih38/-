@@ -14,11 +14,21 @@ namespace HotelTycoon.Hotel
         RoomNotAvailable,
         PartyTooLarge,
         GuestNotWaiting,
-        CannotAfford
+        CannotAfford,
+
+        /// <summary>The front desk refused this guest on purpose.</summary>
+        GuestBlacklisted
+    }
+
+    public enum LostItemReturnResult
+    {
+        Returned = 0,
+        NotFound = 1,
+        AlreadyReturned = 2
     }
 
     /// <summary>
-    /// Domain owner of rooms, occupancy and the guest ledger.
+    /// Domain owner of rooms, occupancy, guest folios and the guest ledger.
     ///
     /// It is the only class allowed to move a guest through check-in / check-out and
     /// the only one that raises revenue events; EconomyManager is wired to those events
@@ -34,13 +44,39 @@ namespace HotelTycoon.Hotel
         [Header("Rules")]
         [SerializeField, Min(1)] private int _maxGuestsInHouse = 8;
 
+        [Header("Folios")]
+        [Tooltip("Chance per in-game hour that an in-house guest posts an extra charge.")]
+        [SerializeField, Range(0f, 1f)] private float _extraChargeChancePerHour = 0.35f;
+
+        [Tooltip("Hard cap on extras per stay so one guest cannot run up an infinite bill.")]
+        [SerializeField, Min(1)] private int _maxExtrasPerStay = 3;
+
+        [Header("Lost & found")]
+        [Tooltip("Reward for returning a lost item to its owner.")]
+        [SerializeField, Min(0)] private double _lostItemTip = 30d;
+
+        [Header("Reputation")]
+        [Tooltip("How many recent reviews feed the rolling star rating.")]
+        [SerializeField, Min(1)] private int _reviewWindow = 20;
+
         private readonly List<RoomController> _rooms = new List<RoomController>();
         private readonly List<GuestAI> _arrivingGuests = new List<GuestAI>();
         private readonly List<GuestData> _waitingGuests = new List<GuestData>();
         private readonly Dictionary<string, GuestData> _activeGuests = new Dictionary<string, GuestData>();
+        private readonly Dictionary<string, FolioData> _folios = new Dictionary<string, FolioData>();
+        private readonly List<LostItemData> _lostItems = new List<LostItemData>();
+        private readonly List<GuestReview> _reviews = new List<GuestReview>();
+        private readonly List<BlacklistEntry> _blacklist = new List<BlacklistEntry>();
 
         private decimal _roomRevenueSinceAudit;
+        private decimal _extrasSinceAudit;
+        private decimal _commissionSinceAudit;
+        private decimal _maintenanceSinceAudit;
         private int _roomNightsSinceAudit;
+
+        private decimal _starRatingBonus;
+        private float _starRating = 3f;
+        private int _currentDay = 1;
 
         public IReadOnlyList<RoomController> Rooms => _rooms;
         public int TotalRoomCount => _rooms.Count;
@@ -50,10 +86,47 @@ namespace HotelTycoon.Hotel
         public int WaitingGuestCount => _waitingGuests.Count;
         public int MaxGuestsInHouse => _maxGuestsInHouse;
 
+        /// <summary>Rooms that can be sold tonight; out-of-order rooms are excluded.</summary>
+        public int SellableRoomCount { get; private set; }
+
+        public int CurrentDay => _currentDay;
+
         public bool CanAcceptGuests => VacantRoomCount > 0 && GuestsInHouseCount < _maxGuestsInHouse;
 
         public float OccupancyRatio =>
-            TotalRoomCount <= 0 ? 0f : (float)OccupiedRoomCount / TotalRoomCount;
+            SellableRoomCount <= 0 ? 0f : (float)OccupiedRoomCount / SellableRoomCount;
+
+        public decimal RoomRevenueSinceAudit => _roomRevenueSinceAudit;
+        public decimal ExtrasSinceAudit => _extrasSinceAudit;
+        public decimal CommissionSinceAudit => _commissionSinceAudit;
+        public decimal MaintenanceSinceAudit => _maintenanceSinceAudit;
+
+        /// <summary>Rolling 1.0 - 5.0 reputation, driven by the last reviews plus tips.</summary>
+        public float StarRating => _starRating;
+
+        public IReadOnlyList<GuestReview> Reviews => _reviews;
+        public IReadOnlyList<LostItemData> LostItems => _lostItems;
+        public IReadOnlyList<BlacklistEntry> Blacklist => _blacklist;
+
+        /// <summary>Tip paid for returning a lost item, in dollars.</summary>
+        public decimal LostItemTip => (decimal)_lostItemTip;
+
+        public int OpenLostItemCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _lostItems.Count; i++)
+                {
+                    if (_lostItems[i] != null && !_lostItems[i].returned)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
 
         public decimal AverageNightlyRate
         {
@@ -86,6 +159,27 @@ namespace HotelTycoon.Hotel
 
         /// <summary>amount, description. GameManager forwards this to EconomyManager.</summary>
         public event Action<decimal, string> RevenueGenerated;
+
+        /// <summary>amount, description. OTA commission taken from the stay's cash.</summary>
+        public event Action<decimal, string> CommissionCharged;
+
+        /// <summary>amount, description. A returned lost item earns a tip.</summary>
+        public event Action<decimal, string> TipReceived;
+
+        /// <summary>guest, total extras. Posted when a folio is settled at check-out.</summary>
+        public event Action<GuestData, decimal> FolioSettled;
+
+        /// <summary>guest, extra type, amount. Fired when an incidental is posted.</summary>
+        public event Action<GuestData, ExtraChargeType, decimal> ExtraChargePosted;
+
+        public event Action<GuestReview> ReviewReceived;
+        public event Action<float> StarRatingChanged;
+
+        public event Action<LostItemData> LostItemRegistered;
+        public event Action<LostItemData> LostItemReturned;
+
+        public event Action<GuestData> GuestBlacklistedByDesk;
+        public event Action<RoomController> RoomInspected;
 
         public event Action<NightAuditReport> NightAuditCompleted;
 
@@ -124,10 +218,21 @@ namespace HotelTycoon.Hotel
             _activeGuests.Clear();
             _arrivingGuests.Clear();
             _waitingGuests.Clear();
+            _folios.Clear();
+            _lostItems.Clear();
+            _reviews.Clear();
+            _blacklist.Clear();
             _roomRevenueSinceAudit = 0m;
+            _extrasSinceAudit = 0m;
+            _commissionSinceAudit = 0m;
+            _maintenanceSinceAudit = 0m;
             _roomNightsSinceAudit = 0;
+            _starRatingBonus = 0m;
+            _starRating = 3f;
+            _currentDay = 1;
 
             RefreshState();
+            RecalculateStarRating();
         }
 
         private void SubscribeRoom(RoomController room)
@@ -195,9 +300,103 @@ namespace HotelTycoon.Hotel
         }
 
         /// <summary>
+        /// True when this guest may not be checked in. Guests are matched by id and by
+        /// name, so a blacklisted person cannot return under a fresh guest record.
+        /// </summary>
+        public bool IsBlacklisted(GuestData guest)
+        {
+            if (guest == null)
+            {
+                return false;
+            }
+
+            if (guest.isBlacklisted)
+            {
+                return true;
+            }
+
+            for (int i = 0; i < _blacklist.Count; i++)
+            {
+                BlacklistEntry entry = _blacklist[i];
+                if (entry == null)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(entry.guestId) && entry.guestId == guest.guestId)
+                {
+                    return true;
+                }
+
+                if (!string.IsNullOrEmpty(entry.guestName) && entry.guestName == guest.fullName)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Refuses a guest permanently. A waiting guest is sent away immediately and the
+        /// refusal survives save/load.
+        /// </summary>
+        public bool BlacklistGuest(GuestData guest)
+        {
+            if (guest == null || IsBlacklisted(guest))
+            {
+                return false;
+            }
+
+            guest.isBlacklisted = true;
+            _blacklist.Add(new BlacklistEntry
+            {
+                guestId = guest.guestId,
+                guestName = guest.fullName,
+                day = _currentDay
+            });
+
+            // A guest already at the desk is turned away on the spot.
+            if (guest.state == GuestState.Waiting)
+            {
+                guest.state = GuestState.CheckingOut;
+                RemoveArrivingGuest(guest.guestId);
+            }
+
+            RefreshState();
+            GuestBlacklistedByDesk?.Invoke(guest);
+            return true;
+        }
+
+        /// <summary>
+        /// True when the room satisfies what the guest asked for. Pure function so the
+        /// front desk can preview a match before confirming the check-in.
+        /// </summary>
+        public static bool MatchesPreference(GuestPreference preference, RoomController room)
+        {
+            if (room == null)
+            {
+                return false;
+            }
+
+            switch (preference)
+            {
+                case GuestPreference.HighFloor:
+                    return room.Data.floor >= 2;
+                case GuestPreference.QuietRoom:
+                    return room.Type == RoomType.Single;
+                case GuestPreference.SuiteOnly:
+                    return room.Type == RoomType.Suite;
+                default:
+                    return true;
+            }
+        }
+
+        /// <summary>
         /// Validates and performs a front-desk check-in. The stay is prepaid: the full
         /// room charge (rate x nights) is posted immediately, so the night audit never
-        /// double-charges an occupied room. Failures return a reason enum, never a
+        /// double-charges an occupied room. OTA commission is taken from that cash at the
+        /// same moment but reported separately. Failures return a reason enum, never a
         /// player-facing English string, so the UI can localize it.
         /// </summary>
         public bool TryCheckIn(GuestData guest, RoomController room, out CheckInFailureReason failure)
@@ -213,6 +412,12 @@ namespace HotelTycoon.Hotel
             if (room == null)
             {
                 failure = CheckInFailureReason.NoRoom;
+                return false;
+            }
+
+            if (IsBlacklisted(guest))
+            {
+                failure = CheckInFailureReason.GuestBlacklisted;
                 return false;
             }
 
@@ -241,6 +446,18 @@ namespace HotelTycoon.Hotel
                 return false;
             }
 
+            // Preference match is decided before the guest is assigned, because assigning
+            // the guest consumes the inspection flag the bonus depends on.
+            guest.preferenceMatched = MatchesPreference(guest.preference, room);
+            guest.roomWasInspected = room.IsInspected;
+
+            ApplyPreferenceSatisfaction(guest);
+
+            if (guest.roomWasInspected)
+            {
+                guest.AdjustSatisfaction(8f);
+            }
+
             room.AssignGuest(guest);
             room.SetStatus(RoomStatus.Occupied);
 
@@ -248,20 +465,50 @@ namespace HotelTycoon.Hotel
             guest.roomId = room.RoomId;
             guest.totalPaid += (double)stayTotal;
 
+            decimal commission = guest.channel.CommissionOn(stayTotal);
+
             _roomRevenueSinceAudit += stayTotal;
+            _commissionSinceAudit += commission;
             _roomNightsSinceAudit += Mathf.Max(1, guest.nights);
+
+            OpenFolio(guest, room);
 
             RemoveArrivingGuest(guest.guestId);
             RefreshState();
 
             RevenueGenerated?.Invoke(stayTotal, $"Room {room.RoomNumber} · {guest.nights} night(s)");
+
+            if (commission > 0m)
+            {
+                CommissionCharged?.Invoke(commission, $"OTA commission · room {room.RoomNumber}");
+            }
+
             GuestCheckedIn?.Invoke(guest, room);
             return true;
+        }
+
+        private static void ApplyPreferenceSatisfaction(GuestData guest)
+        {
+            if (guest == null || guest.preference == GuestPreference.None)
+            {
+                return;
+            }
+
+            if (guest.preferenceMatched)
+            {
+                guest.AdjustSatisfaction(guest.isVip ? 14f : 6f);
+            }
+            else
+            {
+                guest.AdjustSatisfaction(guest.isVip ? -18f : -4f);
+            }
         }
 
         /// <summary>Hourly schedule hook: sends due guests to checkout.</summary>
         public void ProcessScheduledCheckOuts(int day)
         {
+            _currentDay = Mathf.Max(1, day);
+
             for (int i = _rooms.Count - 1; i >= 0; i--)
             {
                 RoomController room = _rooms[i];
@@ -288,6 +535,12 @@ namespace HotelTycoon.Hotel
             }
 
             guest.state = GuestState.CheckingOut;
+
+            // Extras are settled automatically, separately from the prepaid room revenue.
+            SettleFolio(guest);
+
+            RegisterReview(BuildReview(guest, room));
+
             room.ClearGuest();
             room.SetStatus(RoomStatus.NeedsCleaning);
 
@@ -296,28 +549,334 @@ namespace HotelTycoon.Hotel
             return true;
         }
 
+        // ----- Folios --------------------------------------------------------
+
+        public FolioData GetFolio(string guestId)
+        {
+            return !string.IsNullOrEmpty(guestId) && _folios.TryGetValue(guestId, out FolioData folio) ? folio : null;
+        }
+
+        private void OpenFolio(GuestData guest, RoomController room)
+        {
+            FolioData folio = new FolioData
+            {
+                guestId = guest.guestId,
+                roomNumber = room != null ? room.RoomNumber : string.Empty
+            };
+
+            folio.EnsureId();
+            _folios[guest.guestId] = folio;
+        }
+
+        /// <summary>Posts one incidental to the guest's folio. Returns the amount charged.</summary>
+        public decimal PostExtraCharge(GuestData guest, ExtraChargeType type)
+        {
+            if (guest == null || guest.state != GuestState.Staying)
+            {
+                return 0m;
+            }
+
+            if (!_folios.TryGetValue(guest.guestId, out FolioData folio) || folio == null)
+            {
+                return 0m;
+            }
+
+            if (folio.ChargeCount >= _maxExtrasPerStay)
+            {
+                return 0m;
+            }
+
+            decimal amount = ExtraChargeCatalog.PriceOf(type);
+            if (amount <= 0m)
+            {
+                return 0m;
+            }
+
+            folio.Post(type, amount, _currentDay);
+            ExtraChargePosted?.Invoke(guest, type, amount);
+            return amount;
+        }
+
+        /// <summary>
+        /// Random incidentals for one in-game hour. Called from the clock event wired by
+        /// GameManager. Returns how many charges were posted (useful for tests/logs).
+        /// </summary>
+        public int ProcessHourlyExtraCharges(int hour)
+        {
+            if (_extraChargeChancePerHour <= 0f)
+            {
+                return 0;
+            }
+
+            int posted = 0;
+            List<GuestData> staying = new List<GuestData>();
+
+            foreach (KeyValuePair<string, GuestData> pair in _activeGuests)
+            {
+                if (pair.Value != null && pair.Value.state == GuestState.Staying)
+                {
+                    staying.Add(pair.Value);
+                }
+            }
+
+            for (int i = 0; i < staying.Count; i++)
+            {
+                if (UnityEngine.Random.value > _extraChargeChancePerHour)
+                {
+                    continue;
+                }
+
+                ExtraChargeType type = ExtraChargeCatalog.All[
+                    UnityEngine.Random.Range(0, ExtraChargeCatalog.All.Count)];
+
+                if (PostExtraCharge(staying[i], type) > 0m)
+                {
+                    posted++;
+                }
+            }
+
+            return posted;
+        }
+
+        private decimal SettleFolio(GuestData guest)
+        {
+            if (guest == null || !_folios.TryGetValue(guest.guestId, out FolioData folio) || folio == null)
+            {
+                return 0m;
+            }
+
+            decimal total = folio.Settle();
+            _folios.Remove(guest.guestId);
+
+            if (total > 0m)
+            {
+                _extrasSinceAudit += total;
+                FolioSettled?.Invoke(guest, total);
+            }
+
+            return total;
+        }
+
+        // ----- Reviews & reputation ------------------------------------------
+
+        /// <summary>
+        /// Turns the stay into a 1-5 star review. VIPs swing harder on their preference,
+        /// and an inspected room lifts the score for everyone.
+        /// </summary>
+        public GuestReview BuildReview(GuestData guest, RoomController room)
+        {
+            if (guest == null)
+            {
+                return null;
+            }
+
+            float score = guest.satisfaction;
+
+            if (guest.isVip)
+            {
+                score += guest.preferenceMatched ? 12f : -20f;
+            }
+            else if (guest.preferenceMatched && guest.preference != GuestPreference.None)
+            {
+                score += 6f;
+            }
+
+            if (guest.roomWasInspected)
+            {
+                score += 8f;
+            }
+
+            int stars = Mathf.Clamp(Mathf.RoundToInt(score / 20f), 1, 5);
+
+            return new GuestReview(
+                guest.guestId,
+                guest.fullName,
+                stars,
+                _currentDay,
+                guest.isVip,
+                guest.channel == BookingChannel.OtaBookNow,
+                guest.preferenceMatched);
+        }
+
+        private void RegisterReview(GuestReview review)
+        {
+            if (review == null)
+            {
+                return;
+            }
+
+            _reviews.Insert(0, review);
+
+            int cap = Mathf.Max(1, _reviewWindow) * 2;
+            while (_reviews.Count > cap)
+            {
+                _reviews.RemoveAt(_reviews.Count - 1);
+            }
+
+            RecalculateStarRating();
+            ReviewReceived?.Invoke(review);
+        }
+
+        private void RecalculateStarRating()
+        {
+            int window = Mathf.Clamp(_reviews.Count, 0, Mathf.Max(1, _reviewWindow));
+            float sum = 0f;
+
+            for (int i = 0; i < window; i++)
+            {
+                sum += _reviews[i].stars;
+            }
+
+            float average = window == 0 ? 3f : sum / window;
+            float rating = Mathf.Clamp(average + (float)_starRatingBonus, 1f, 5f);
+
+            if (Mathf.Abs(rating - _starRating) < 0.0005f && window > 0)
+            {
+                _starRating = rating;
+                return;
+            }
+
+            _starRating = rating;
+            StarRatingChanged?.Invoke(_starRating);
+        }
+
+        // ----- Lost & found --------------------------------------------------
+
+        public void RegisterLostItem(LostItemData item)
+        {
+            if (item == null)
+            {
+                return;
+            }
+
+            item.EnsureId();
+
+            for (int i = 0; i < _lostItems.Count; i++)
+            {
+                if (_lostItems[i] != null && _lostItems[i].itemId == item.itemId)
+                {
+                    return;
+                }
+            }
+
+            _lostItems.Add(item);
+            LostItemRegistered?.Invoke(item);
+        }
+
+        /// <summary>
+        /// Returns an item to its owner: the guest tips the hotel and leaves a five star
+        /// note, which lifts the rolling rating.
+        /// </summary>
+        public LostItemReturnResult ReturnLostItem(string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId))
+            {
+                return LostItemReturnResult.NotFound;
+            }
+
+            for (int i = 0; i < _lostItems.Count; i++)
+            {
+                LostItemData item = _lostItems[i];
+                if (item == null || item.itemId != itemId)
+                {
+                    continue;
+                }
+
+                if (item.returned)
+                {
+                    return LostItemReturnResult.AlreadyReturned;
+                }
+
+                item.returned = true;
+
+                decimal tip = (decimal)_lostItemTip;
+                if (tip > 0m)
+                {
+                    TipReceived?.Invoke(tip, $"Lost item returned · room {item.roomNumber}");
+                }
+
+                GuestReview review = new GuestReview(
+                    item.guestId,
+                    item.guestName,
+                    5,
+                    _currentDay,
+                    false,
+                    false,
+                    true);
+
+                review.commentKey = LocKeys.ReviewLostItemReturned;
+                RegisterReview(review);
+
+                LostItemReturned?.Invoke(item);
+                return LostItemReturnResult.Returned;
+            }
+
+            return LostItemReturnResult.NotFound;
+        }
+
+        // ----- Inspection ----------------------------------------------------
+
+        /// <summary>Marks a clean room as inspected, ready for the next arrival.</summary>
+        public bool TryInspectRoom(RoomController room)
+        {
+            if (room == null || !room.Data.isEnabled || room.Status != RoomStatus.Vacant)
+            {
+                return false;
+            }
+
+            if (!room.MarkInspected())
+            {
+                return false;
+            }
+
+            RoomInspected?.Invoke(room);
+            RefreshState();
+            return true;
+        }
+
         // ----- Night audit ---------------------------------------------------
 
         /// <summary>
         /// Builds the nightly report from state that accumulated since the previous
-        /// audit. Charges were taken at check-in, so this is a read-and-report step.
+        /// audit. Charges were taken at check-in (and at check-out for extras), so this
+        /// is a read-and-report step that also publishes the real PMS KPIs.
         /// </summary>
         public void RunNightAudit(int day)
         {
+            _currentDay = Mathf.Max(1, day);
             RefreshState();
 
             NightAuditReport report = new NightAuditReport(
                 day,
                 OccupiedRoomCount,
                 TotalRoomCount,
+                SellableRoomCount,
                 GuestsInHouseCount,
                 _roomNightsSinceAudit,
-                _roomRevenueSinceAudit);
+                _roomRevenueSinceAudit,
+                _extrasSinceAudit,
+                _commissionSinceAudit,
+                _maintenanceSinceAudit);
 
             _roomNightsSinceAudit = 0;
             _roomRevenueSinceAudit = 0m;
+            _extrasSinceAudit = 0m;
+            _commissionSinceAudit = 0m;
+            _maintenanceSinceAudit = 0m;
 
             NightAuditCompleted?.Invoke(report);
+        }
+
+        /// <summary>
+        /// Economy reports maintenance spend here so the audit can show a real P&L.
+        /// Called by GameManager from the transaction stream; it never moves money.
+        /// </summary>
+        public void RecordMaintenanceSpend(decimal amount)
+        {
+            if (amount > 0m)
+            {
+                _maintenanceSinceAudit += amount;
+            }
         }
 
         // ----- Maintenance ---------------------------------------------------
@@ -384,6 +943,26 @@ namespace HotelTycoon.Hotel
             }
         }
 
+        /// <summary>Copies outstanding lost items for the front desk list.</summary>
+        public void CopyOpenLostItems(List<LostItemData> target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            target.Clear();
+
+            for (int i = 0; i < _lostItems.Count; i++)
+            {
+                LostItemData item = _lostItems[i];
+                if (item != null && !item.returned)
+                {
+                    target.Add(item);
+                }
+            }
+        }
+
         // ----- Internal ------------------------------------------------------
 
         private void HandleRoomStatusChanged(RoomController room, RoomStatus previous, RoomStatus current)
@@ -412,6 +991,7 @@ namespace HotelTycoon.Hotel
         {
             int occupied = 0;
             int vacant = 0;
+            int sellable = 0;
 
             for (int i = 0; i < _rooms.Count; i++)
             {
@@ -429,6 +1009,12 @@ namespace HotelTycoon.Hotel
                 {
                     vacant++;
                 }
+
+                // Occupancy and RevPAR only consider rooms that could actually be sold.
+                if (room.Data.isEnabled && room.Status != RoomStatus.UnderMaintenance)
+                {
+                    sellable++;
+                }
             }
 
             int guestsInHouse = 0;
@@ -443,6 +1029,7 @@ namespace HotelTycoon.Hotel
 
             OccupiedRoomCount = occupied;
             VacantRoomCount = vacant;
+            SellableRoomCount = sellable;
             GuestsInHouseCount = guestsInHouse;
 
             _waitingGuests.Clear();
@@ -494,6 +1081,30 @@ namespace HotelTycoon.Hotel
             // The audit window is part of the day's books, not a UI detail.
             data.roomRevenueSinceAudit = (double)_roomRevenueSinceAudit;
             data.roomNightsSinceAudit = _roomNightsSinceAudit;
+            data.extrasRevenueSinceAudit = (double)_extrasSinceAudit;
+            data.commissionSinceAudit = (double)_commissionSinceAudit;
+            data.maintenanceSinceAudit = (double)_maintenanceSinceAudit;
+
+            data.folios.Clear();
+            foreach (KeyValuePair<string, FolioData> pair in _folios)
+            {
+                if (pair.Value != null && !pair.Value.settled)
+                {
+                    data.folios.Add(pair.Value);
+                }
+            }
+
+            data.lostItems.Clear();
+            data.lostItems.AddRange(_lostItems);
+
+            data.reviews.Clear();
+            data.reviews.AddRange(_reviews);
+
+            data.blacklist.Clear();
+            data.blacklist.AddRange(_blacklist);
+
+            data.starRating = _starRating;
+            data.starRatingBonus = (double)_starRatingBonus;
         }
 
         public void ReadFrom(HotelSaveData data)
@@ -501,9 +1112,17 @@ namespace HotelTycoon.Hotel
             _activeGuests.Clear();
             _arrivingGuests.Clear();
             _waitingGuests.Clear();
+            _folios.Clear();
+            _lostItems.Clear();
+            _reviews.Clear();
+            _blacklist.Clear();
 
             _roomRevenueSinceAudit = (decimal)data.roomRevenueSinceAudit;
             _roomNightsSinceAudit = Mathf.Max(0, data.roomNightsSinceAudit);
+            _extrasSinceAudit = (decimal)data.extrasRevenueSinceAudit;
+            _commissionSinceAudit = (decimal)data.commissionSinceAudit;
+            _maintenanceSinceAudit = (decimal)data.maintenanceSinceAudit;
+            _currentDay = Mathf.Max(1, data.day);
 
             if (data.rooms != null)
             {
@@ -541,6 +1160,55 @@ namespace HotelTycoon.Hotel
                 }
             }
 
+            if (data.folios != null)
+            {
+                for (int i = 0; i < data.folios.Count; i++)
+                {
+                    FolioData folio = data.folios[i];
+                    if (folio != null && !string.IsNullOrEmpty(folio.guestId) && !folio.settled)
+                    {
+                        folio.EnsureId();
+                        _folios[folio.guestId] = folio;
+                    }
+                }
+            }
+
+            if (data.lostItems != null)
+            {
+                for (int i = 0; i < data.lostItems.Count; i++)
+                {
+                    if (data.lostItems[i] != null)
+                    {
+                        data.lostItems[i].EnsureId();
+                        _lostItems.Add(data.lostItems[i]);
+                    }
+                }
+            }
+
+            if (data.reviews != null)
+            {
+                for (int i = 0; i < data.reviews.Count; i++)
+                {
+                    if (data.reviews[i] != null)
+                    {
+                        _reviews.Add(data.reviews[i]);
+                    }
+                }
+            }
+
+            if (data.blacklist != null)
+            {
+                for (int i = 0; i < data.blacklist.Count; i++)
+                {
+                    if (data.blacklist[i] != null)
+                    {
+                        _blacklist.Add(data.blacklist[i]);
+                    }
+                }
+            }
+
+            _starRatingBonus = (decimal)data.starRatingBonus;
+
             // A saved "Occupied" room with no surviving guest is inconsistent: send it to
             // housekeeping instead of leaving a permanently blocked room.
             for (int i = 0; i < _rooms.Count; i++)
@@ -552,7 +1220,36 @@ namespace HotelTycoon.Hotel
                 }
             }
 
+            // Guests saved with the old flag set keep their blacklisted status.
+            foreach (KeyValuePair<string, GuestData> pair in _activeGuests)
+            {
+                if (pair.Value != null && pair.Value.isBlacklisted && !HasBlacklistEntry(pair.Value))
+                {
+                    _blacklist.Add(new BlacklistEntry
+                    {
+                        guestId = pair.Value.guestId,
+                        guestName = pair.Value.fullName,
+                        day = _currentDay
+                    });
+                }
+            }
+
             RefreshState();
+            RecalculateStarRating();
+        }
+
+        private bool HasBlacklistEntry(GuestData guest)
+        {
+            for (int i = 0; i < _blacklist.Count; i++)
+            {
+                BlacklistEntry entry = _blacklist[i];
+                if (entry != null && (entry.guestId == guest.guestId || entry.guestName == guest.fullName))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private RoomController FindRoomForSaveState(RoomSaveState saved)

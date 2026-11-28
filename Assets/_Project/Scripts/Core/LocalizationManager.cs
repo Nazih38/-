@@ -153,6 +153,7 @@ namespace HotelTycoon.Core
             { LocKeys.HudSpeedNormal, "Normal" },
             { LocKeys.HudSpeedFast, "Fast" },
             { LocKeys.HudSpeedUltra, "Ultra" },
+            { LocKeys.HudStars, "Hotel {0}/5 ★" },
 
             { LocKeys.RoomStatusVacant, "Vacant" },
             { LocKeys.RoomStatusOccupied, "Occupied" },
@@ -176,6 +177,17 @@ namespace HotelTycoon.Core
             { LocKeys.FrontDeskHint, "F to close · pick a guest and a room, then confirm." },
             { LocKeys.FrontDeskWaitingCount, "Waiting: {0}" },
             { LocKeys.FrontDeskSuccess, "{0} checked into room {1}." },
+            { LocKeys.FrontDeskVip, "VIP" },
+            { LocKeys.FrontDeskPreferenceLine, "Prefers: {0}" },
+            { LocKeys.FrontDeskChannelLine, "Booking: {0}" },
+            { LocKeys.FrontDeskFolioLine, "Extras on folio: {0}" },
+            { LocKeys.FrontDeskBlacklist, "Blacklist" },
+            { LocKeys.FrontDeskInspect, "Inspect room" },
+            { LocKeys.FrontDeskInspected, "Inspected ✓" },
+            { LocKeys.FrontDeskLostFound, "Lost & found ({0})" },
+            { LocKeys.FrontDeskLostFoundEmpty, "Nothing left behind in the rooms." },
+            { LocKeys.FrontDeskLostItemLine, "{0} · room {1} · {2}" },
+            { LocKeys.FrontDeskReturnItem, "Return" },
 
             { LocKeys.NightAuditTitle, "Night audit · Day {0}" },
             { LocKeys.NightAuditOccupancy, "Occupied rooms: {0}/{1} ({2}%)" },
@@ -184,6 +196,13 @@ namespace HotelTycoon.Core
             { LocKeys.NightAuditGuests, "Guests in house: {0}" },
             { LocKeys.NightAuditHint, "The hotel clock is paused. Review the numbers, then start the new day." },
             { LocKeys.NightAuditApprove, "Start new day" },
+            { LocKeys.NightAuditSellable, "Sellable rooms: {0} (out-of-order excluded)" },
+            { LocKeys.NightAuditAdr, "ADR: {0}" },
+            { LocKeys.NightAuditRevPar, "RevPAR: {0}" },
+            { LocKeys.NightAuditExtras, "Extras revenue: {0}" },
+            { LocKeys.NightAuditCommission, "OTA commissions: -{0}" },
+            { LocKeys.NightAuditMaintenance, "Maintenance costs: -{0}" },
+            { LocKeys.NightAuditNetProfit, "Net daily profit: {0}" },
 
             { LocKeys.NoticeGuestArrived, "{0} has arrived and is waiting at the front desk." },
             { LocKeys.NoticeGuestCheckedOut, "{0} checked out of room {1}." },
@@ -196,6 +215,14 @@ namespace HotelTycoon.Core
             { LocKeys.NoticeSaved, "Game saved." },
             { LocKeys.NoticeLoaded, "Save loaded." },
             { LocKeys.NoticeNothingToLoad, "No save file found." },
+            { LocKeys.NoticeBlacklisted, "{0} is blacklisted and will be refused." },
+            { LocKeys.NoticeInspected, "Room {0} is inspected and ready for the next guest." },
+            { LocKeys.NoticeLostItemFound, "{0} was found in room {1}." },
+            { LocKeys.NoticeLostItemReturned, "{0} returned · +{1}" },
+            { LocKeys.NoticeExtraCharge, "{0} · {1} posted to the folio." },
+            { LocKeys.NoticeFolioSettled, "{0} settled extras: {1}" },
+            { LocKeys.NoticeReviewReceived, "{0} rated the stay {1}/5." },
+            { LocKeys.NoticeStarsChanged, "Hotel rating is now {0}/5." },
 
             { LocKeys.FailNoGuest, "Select a guest first." },
             { LocKeys.FailNoRoom, "Select a vacant room first." },
@@ -203,6 +230,31 @@ namespace HotelTycoon.Core
             { LocKeys.FailPartyTooLarge, "The room cannot host that party size." },
             { LocKeys.FailCannotAfford, "The guest cannot afford this stay." },
             { LocKeys.FailGuestGone, "That guest is no longer waiting." },
+            { LocKeys.FailGuestBlacklisted, "This guest is blacklisted at our front desk." },
+
+            { LocKeys.ExtraMinibar, "Minibar" },
+            { LocKeys.ExtraLaundry, "Laundry" },
+            { LocKeys.ExtraBreakfast, "Breakfast" },
+
+            { LocKeys.LostItemWatch, "Watch" },
+            { LocKeys.LostItemPhone, "Phone" },
+            { LocKeys.LostItemPassport, "Passport" },
+            { LocKeys.LostItemSunglasses, "Sunglasses" },
+
+            { LocKeys.ReviewStars5, "Perfect stay, we will be back." },
+            { LocKeys.ReviewStars4, "Very good, only a couple of small things." },
+            { LocKeys.ReviewStars3, "Fine for the price." },
+            { LocKeys.ReviewStars2, "Disappointing; the room was not what we expected." },
+            { LocKeys.ReviewStars1, "We will not be staying here again." },
+            { LocKeys.ReviewLostItemReturned, "They returned my lost item. Wonderful service." },
+
+            { LocKeys.PreferenceNone, "No preference" },
+            { LocKeys.PreferenceHighFloor, "High floor" },
+            { LocKeys.PreferenceQuietRoom, "Quiet room" },
+            { LocKeys.PreferenceSuiteOnly, "Suite only" },
+
+            { LocKeys.ChannelWalkIn, "Walk-in" },
+            { LocKeys.ChannelOta, "BookNow (OTA)" },
 
             { LocKeys.MaintenanceGuestReported, "Guest reported a maintenance issue" }
         };
@@ -220,6 +272,7 @@ namespace HotelTycoon.Core
             { LocKeys.HudSpeedNormal, "عادي" },
             { LocKeys.HudSpeedFast, "سريع" },
             { LocKeys.HudSpeedUltra, "فائق" },
+            { LocKeys.HudStars, "تقييم الفندق {0}/5 ★" },
 
             { LocKeys.RoomStatusVacant, "شاغرة" },
             { LocKeys.RoomStatusOccupied, "مشغولة" },
@@ -243,6 +296,17 @@ namespace HotelTycoon.Core
             { LocKeys.FrontDeskHint, "F للإغلاق · اختر ضيفًا وغرفة ثم أكّد." },
             { LocKeys.FrontDeskWaitingCount, "في الانتظار: {0}" },
             { LocKeys.FrontDeskSuccess, "تم تسجيل {0} في الغرفة {1}." },
+            { LocKeys.FrontDeskVip, "كبار الشخصيات" },
+            { LocKeys.FrontDeskPreferenceLine, "يفضل: {0}" },
+            { LocKeys.FrontDeskChannelLine, "قناة الحجز: {0}" },
+            { LocKeys.FrontDeskFolioLine, "إضافات على الحساب: {0}" },
+            { LocKeys.FrontDeskBlacklist, "حظر" },
+            { LocKeys.FrontDeskInspect, "فحص الغرفة" },
+            { LocKeys.FrontDeskInspected, "تم الفحص ✓" },
+            { LocKeys.FrontDeskLostFound, "المفقودات ({0})" },
+            { LocKeys.FrontDeskLostFoundEmpty, "لا توجد أشياء منسية في الغرف." },
+            { LocKeys.FrontDeskLostItemLine, "{0} · الغرفة {1} · {2}" },
+            { LocKeys.FrontDeskReturnItem, "إرجاع" },
 
             { LocKeys.NightAuditTitle, "التدقيق الليلي · اليوم {0}" },
             { LocKeys.NightAuditOccupancy, "الغرف المشغولة: {0}/{1} ({2}%)" },
@@ -251,6 +315,13 @@ namespace HotelTycoon.Core
             { LocKeys.NightAuditGuests, "الضيوف في الفندق: {0}" },
             { LocKeys.NightAuditHint, "ساعة الفندق متوقفة. راجع الأرقام ثم ابدأ اليوم الجديد." },
             { LocKeys.NightAuditApprove, "بدء يوم جديد" },
+            { LocKeys.NightAuditSellable, "الغرف القابلة للبيع: {0} (بدون الغرف المعطلة)" },
+            { LocKeys.NightAuditAdr, "متوسط سعر الغرفة (ADR): {0}" },
+            { LocKeys.NightAuditRevPar, "الإيراد لكل غرفة متاحة (RevPAR): {0}" },
+            { LocKeys.NightAuditExtras, "إيراد الإضافات: {0}" },
+            { LocKeys.NightAuditCommission, "عمولات منصات الحجز: -{0}" },
+            { LocKeys.NightAuditMaintenance, "تكاليف الصيانة: -{0}" },
+            { LocKeys.NightAuditNetProfit, "صافي الربح اليومي: {0}" },
 
             { LocKeys.NoticeGuestArrived, "وصل {0} وينتظر في مكتب الاستقبال." },
             { LocKeys.NoticeGuestCheckedOut, "غادر {0} الغرفة {1}." },
@@ -263,6 +334,14 @@ namespace HotelTycoon.Core
             { LocKeys.NoticeSaved, "تم حفظ اللعبة." },
             { LocKeys.NoticeLoaded, "تم تحميل الحفظ." },
             { LocKeys.NoticeNothingToLoad, "لا يوجد ملف حفظ." },
+            { LocKeys.NoticeBlacklisted, "تم حظر {0} وسيُرفض عند الوصول." },
+            { LocKeys.NoticeInspected, "تم فحص الغرفة {0} وهي جاهزة للضيف القادم." },
+            { LocKeys.NoticeLostItemFound, "تم العثور على {0} في الغرفة {1}." },
+            { LocKeys.NoticeLostItemReturned, "تم إرجاع {0} · +{1}" },
+            { LocKeys.NoticeExtraCharge, "{0} · تمت إضافة {1} إلى الحساب." },
+            { LocKeys.NoticeFolioSettled, "تمت تسوية إضافات {0}: {1}" },
+            { LocKeys.NoticeReviewReceived, "قيّم {0} الإقامة {1}/5." },
+            { LocKeys.NoticeStarsChanged, "تقييم الفندق الآن {0}/5." },
 
             { LocKeys.FailNoGuest, "اختر ضيفًا أولًا." },
             { LocKeys.FailNoRoom, "اختر غرفة شاغرة أولًا." },
@@ -270,6 +349,31 @@ namespace HotelTycoon.Core
             { LocKeys.FailPartyTooLarge, "الغرفة لا تتسع لعدد الضيوف." },
             { LocKeys.FailCannotAfford, "الضيف لا يستطيع تحمّل تكلفة الإقامة." },
             { LocKeys.FailGuestGone, "هذا الضيف لم يعد في الانتظار." },
+            { LocKeys.FailGuestBlacklisted, "هذا الضيف محظور في مكتب الاستقبال." },
+
+            { LocKeys.ExtraMinibar, "المني بار" },
+            { LocKeys.ExtraLaundry, "الغسيل" },
+            { LocKeys.ExtraBreakfast, "الفطور" },
+
+            { LocKeys.LostItemWatch, "ساعة" },
+            { LocKeys.LostItemPhone, "هاتف" },
+            { LocKeys.LostItemPassport, "جواز سفر" },
+            { LocKeys.LostItemSunglasses, "نظارات شمسية" },
+
+            { LocKeys.ReviewStars5, "إقامة رائعة، سنعود بالتأكيد." },
+            { LocKeys.ReviewStars4, "جيدة جدًا، مع ملاحظتين بسيطتين." },
+            { LocKeys.ReviewStars3, "مقبولة مقابل السعر." },
+            { LocKeys.ReviewStars2, "مخيبة للآمال؛ الغرفة لم تكن كما توقعنا." },
+            { LocKeys.ReviewStars1, "لن نقيم هنا مرة أخرى." },
+            { LocKeys.ReviewLostItemReturned, "أعادوا لي غرضي المفقود. خدمة رائعة." },
+
+            { LocKeys.PreferenceNone, "بدون تفضيل" },
+            { LocKeys.PreferenceHighFloor, "طابق مرتفع" },
+            { LocKeys.PreferenceQuietRoom, "غرفة هادئة" },
+            { LocKeys.PreferenceSuiteOnly, "جناح فقط" },
+
+            { LocKeys.ChannelWalkIn, "حضور مباشر" },
+            { LocKeys.ChannelOta, "BookNow (منصة حجز)" },
 
             { LocKeys.MaintenanceGuestReported, "أبلغ الضيف عن مشكلة صيانة" }
         };

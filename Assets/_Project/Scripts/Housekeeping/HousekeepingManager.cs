@@ -31,6 +31,10 @@ namespace HotelTycoon.Housekeeping
         [SerializeField, Min(1f)] private float _maintenanceDurationSeconds = 45f;
         [SerializeField, Min(0f)] private double _maintenanceCalloutCost = 150d;
 
+        [Header("Lost & found")]
+        [Tooltip("Chance that cleaning a room turns up something the last guest left behind.")]
+        [SerializeField, Range(0f, 1f)] private float _lostItemChance = 0.25f;
+
         private readonly List<CleaningTask> _cleaningTasks = new List<CleaningTask>();
         private readonly List<MaintenanceTask> _maintenanceTasks = new List<MaintenanceTask>();
 
@@ -47,6 +51,10 @@ namespace HotelTycoon.Housekeeping
         public event Action<CleaningTask> CleaningCompleted;
         public event Action<MaintenanceTask> MaintenanceStarted;
         public event Action<MaintenanceTask> MaintenanceCompleted;
+
+        /// <summary>Something was found while cleaning. GameManager forwards it to the hotel.</summary>
+        public event Action<LostItemData> LostItemFound;
+
         public event Action HousekeepingChanged;
 
         public void Initialize(HotelManager hotel, EconomyManager economy)
@@ -198,6 +206,8 @@ namespace HotelTycoon.Housekeeping
                     room.SetStatus(RoomStatus.Vacant);
                 }
 
+                TryFindLostItem(room, task);
+
                 CleaningCompleted?.Invoke(task);
                 HousekeepingChanged?.Invoke();
             }
@@ -223,6 +233,35 @@ namespace HotelTycoon.Housekeeping
                 MaintenanceCompleted?.Invoke(task);
                 HousekeepingChanged?.Invoke();
             }
+        }
+
+        /// <summary>
+        /// Roll for a left-behind item as the room is turned over. Only rooms whose last
+        /// guest is known can produce one, so a freshly built scene never invents items.
+        /// </summary>
+        private void TryFindLostItem(RoomController room, CleaningTask task)
+        {
+            if (room == null || _lostItemChance <= 0f || string.IsNullOrEmpty(room.LastGuestName))
+            {
+                return;
+            }
+
+            if (UnityEngine.Random.value > _lostItemChance)
+            {
+                return;
+            }
+
+            LostItemType type = LostItemCatalog.All[
+                UnityEngine.Random.Range(0, LostItemCatalog.All.Count)];
+
+            LostItemData item = new LostItemData(
+                type,
+                room.RoomNumber,
+                room.LastGuestId,
+                room.LastGuestName,
+                _hotel != null ? _hotel.CurrentDay : 1);
+
+            LostItemFound?.Invoke(item);
         }
 
         private bool HasCleaningTask(string roomId)
