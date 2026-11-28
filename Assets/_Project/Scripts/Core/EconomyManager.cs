@@ -16,7 +16,10 @@ namespace HotelTycoon.Core
         ExtraRevenue,
 
         /// <summary>OTA booking commission taken out of the room revenue.</summary>
-        Commission
+        Commission,
+
+        /// <summary>Daily base utility fee plus per-occupied-room usage (Phase 3).</summary>
+        Utilities
     }
 
     /// <summary>Immutable record of one cash movement, used by UI and future analytics.</summary>
@@ -80,6 +83,33 @@ namespace HotelTycoon.Core
 
             ApplyTransaction(-amount, category, description);
             return true;
+        }
+
+        /// <summary>
+        /// Charges what the hotel can actually pay, up to <paramref name="amount"/>, and
+        /// returns the amount taken. Used for mandatory operating costs (payroll,
+        /// utilities) where refusing to pay would silently inflate the balance.
+        /// </summary>
+        public decimal ChargeUpTo(decimal amount, TransactionCategory category, string description)
+        {
+            if (amount <= 0m)
+            {
+                return 0m;
+            }
+
+            decimal charged = amount;
+            if (!_allowNegativeBalance && _balance < amount)
+            {
+                charged = _balance > 0m ? _balance : 0m;
+            }
+
+            if (charged <= 0m)
+            {
+                return 0m;
+            }
+
+            ApplyTransaction(-charged, category, description);
+            return charged;
         }
 
         public void AddRevenue(decimal amount, TransactionCategory category, string description)

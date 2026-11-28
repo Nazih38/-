@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using HotelTycoon.AI;
 using HotelTycoon.Core;
 using HotelTycoon.Interaction;
@@ -35,6 +36,8 @@ namespace HotelTycoon.Hotel
         [SerializeField] private Color _needsCleaningColor = new Color(0.93f, 0.35f, 0.35f);
         [SerializeField] private Color _maintenanceColor = new Color(0.55f, 0.55f, 0.6f);
 
+        private readonly List<RoomUpgradeType> _upgrades = new List<RoomUpgradeType>();
+
         private MaterialPropertyBlock _propertyBlock;
         private bool _inspected;
 
@@ -55,7 +58,45 @@ namespace HotelTycoon.Hotel
         public string RoomNumber => _data.roomNumber;
         public RoomType Type => _data.roomType;
         public int MaxOccupancy => _data.maxOccupancy;
-        public decimal NightlyRate => _data.NightlyRate;
+
+        /// <summary>Rack rate before upgrades. This is what the save file keeps.</summary>
+        public decimal BaseNightlyRate => _data.NightlyRate;
+
+        /// <summary>Sum of the nightly lift from every upgrade bought for this room.</summary>
+        public decimal UpgradeRateBonus
+        {
+            get
+            {
+                decimal total = 0m;
+                for (int i = 0; i < _upgrades.Count; i++)
+                {
+                    total += RoomUpgradeCatalog.RateBonusOf(_upgrades[i]);
+                }
+
+                return total;
+            }
+        }
+
+        /// <summary>What the room actually sells for: base rate plus every upgrade.</summary>
+        public decimal NightlyRate => BaseNightlyRate + UpgradeRateBonus;
+
+        /// <summary>Satisfaction every guest of this room receives for the upgrades.</summary>
+        public float UpgradeSatisfactionBonus
+        {
+            get
+            {
+                float total = 0f;
+                for (int i = 0; i < _upgrades.Count; i++)
+                {
+                    total += RoomUpgradeCatalog.SatisfactionBonusOf(_upgrades[i]);
+                }
+
+                return total;
+            }
+        }
+
+        public IReadOnlyList<RoomUpgradeType> Upgrades => _upgrades;
+        public int UpgradeCount => _upgrades.Count;
         public GuestData CurrentGuest { get; private set; }
         public bool IsAvailable => _status == RoomStatus.Vacant;
 
@@ -127,6 +168,32 @@ namespace HotelTycoon.Hotel
             GuestChanged?.Invoke(this, null);
         }
 
+        public bool HasUpgrade(RoomUpgradeType type)
+        {
+            return type != RoomUpgradeType.None && _upgrades.Contains(type);
+        }
+
+        /// <summary>
+        /// Installs a bought upgrade. RoomController does not take payment; UpgradeManager
+        /// spends the cash first and then calls this, so ownership is the only concern here.
+        /// </summary>
+        public bool ApplyUpgrade(RoomUpgradeType type)
+        {
+            if (type == RoomUpgradeType.None || RoomUpgradeCatalog.DefinitionOf(type) == null || HasUpgrade(type))
+            {
+                return false;
+            }
+
+            _upgrades.Add(type);
+            return true;
+        }
+
+        /// <summary>Opens or closes the room to sales (floor 2 expansion).</summary>
+        public void SetEnabled(bool enabled)
+        {
+            _data.isEnabled = enabled;
+        }
+
         /// <summary>Marks a clean room as inspected. Returns false when it is not possible.</summary>
         public bool MarkInspected()
         {
@@ -165,8 +232,20 @@ namespace HotelTycoon.Hotel
                 guestId = CurrentGuest != null ? CurrentGuest.guestId : string.Empty,
                 inspected = _inspected,
                 lastGuestId = LastGuestId,
-                lastGuestName = LastGuestName
+                lastGuestName = LastGuestName,
+                upgrades = CaptureUpgrades()
             };
+        }
+
+        private List<int> CaptureUpgrades()
+        {
+            List<int> saved = new List<int>(_upgrades.Count);
+            for (int i = 0; i < _upgrades.Count; i++)
+            {
+                saved.Add((int)_upgrades[i]);
+            }
+
+            return saved;
         }
 
         /// <summary>Restores persisted data without firing gameplay decisions.</summary>
@@ -188,6 +267,22 @@ namespace HotelTycoon.Hotel
             _data.maxOccupancy = state.maxOccupancy;
             _data.nightlyRate = state.nightlyRate;
             CurrentGuest = guest;
+
+            // v1/v2 saves have no upgrade list: normalizing to empty keeps them valid.
+            _upgrades.Clear();
+            if (state.upgrades != null)
+            {
+                for (int i = 0; i < state.upgrades.Count; i++)
+                {
+                    RoomUpgradeType type = (RoomUpgradeType)state.upgrades[i];
+                    if (type != RoomUpgradeType.None &&
+                        RoomUpgradeCatalog.DefinitionOf(type) != null &&
+                        !_upgrades.Contains(type))
+                    {
+                        _upgrades.Add(type);
+                    }
+                }
+            }
             LastGuestId = state.lastGuestId ?? string.Empty;
             LastGuestName = state.lastGuestName ?? string.Empty;
             _inspected = false;
@@ -205,7 +300,7 @@ namespace HotelTycoon.Hotel
         // ----- IInteractable -------------------------------------------------
 
         public bool CanInteract =>
-            _status == RoomStatus.Vacant || _status == RoomStatus.NeedsCleaning;
+            _data.isEnabled && (_status == RoomStatus.Vacant || _status == RoomStatus.NeedsCleaning);
 
         public string GetPrompt(LocalizationManager localization)
         {

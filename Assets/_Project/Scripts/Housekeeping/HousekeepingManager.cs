@@ -31,6 +31,16 @@ namespace HotelTycoon.Housekeeping
         [SerializeField, Min(1f)] private float _maintenanceDurationSeconds = 45f;
         [SerializeField, Min(0f)] private double _maintenanceCalloutCost = 150d;
 
+        [Tooltip("Call-out price once a Maintenance Tech is on staff (Phase 3).")]
+        [SerializeField, Min(0f)] private double _maintenanceTechCalloutCost = 100d;
+
+        [Header("Staff effects (Phase 3)")]
+        [Tooltip("Housekeeper: half the cleaning time and an automatic inspection.")]
+        [SerializeField, Range(0.1f, 1f)] private float _housekeeperCleaningScale = 0.5f;
+
+        [Tooltip("Maintenance Tech: half the repair time.")]
+        [SerializeField, Range(0.1f, 1f)] private float _maintenanceTechDurationScale = 0.5f;
+
         [Header("Lost & found")]
         [Tooltip("Chance that cleaning a room turns up something the last guest left behind.")]
         [SerializeField, Range(0f, 1f)] private float _lostItemChance = 0.25f;
@@ -40,12 +50,50 @@ namespace HotelTycoon.Housekeeping
 
         private HotelManager _hotel;
         private EconomyManager _economy;
+        private bool _housekeeperHired;
+        private bool _maintenanceTechHired;
 
         public IReadOnlyList<CleaningTask> CleaningTasks => _cleaningTasks;
         public IReadOnlyList<MaintenanceTask> MaintenanceTasks => _maintenanceTasks;
         public int PendingCleaningCount => _cleaningTasks.Count;
         public int PendingMaintenanceCount => _maintenanceTasks.Count;
-        public decimal MaintenanceCalloutCost => (decimal)_maintenanceCalloutCost;
+        public bool HousekeeperHired => _housekeeperHired;
+        public bool MaintenanceTechHired => _maintenanceTechHired;
+
+        /// <summary>Base call-out price, before any staff discount.</summary>
+        public decimal MaintenanceCalloutCost => EffectiveMaintenanceCalloutCost;
+
+        public decimal EffectiveMaintenanceCalloutCost =>
+            (decimal)(_maintenanceTechHired ? _maintenanceTechCalloutCost : _maintenanceCalloutCost);
+
+        public float EffectiveCleaningDuration =>
+            _cleaningDurationSeconds * (_housekeeperHired ? _housekeeperCleaningScale : 1f);
+
+        public float EffectiveMaintenanceDuration =>
+            _maintenanceDurationSeconds * (_maintenanceTechHired ? _maintenanceTechDurationScale : 1f);
+
+        /// <summary>Pushed by StaffManager when the roster changes.</summary>
+        public void SetHousekeeperHired(bool hired)
+        {
+            if (_housekeeperHired == hired)
+            {
+                return;
+            }
+
+            _housekeeperHired = hired;
+            HousekeepingChanged?.Invoke();
+        }
+
+        public void SetMaintenanceTechHired(bool hired)
+        {
+            if (_maintenanceTechHired == hired)
+            {
+                return;
+            }
+
+            _maintenanceTechHired = hired;
+            HousekeepingChanged?.Invoke();
+        }
 
         public event Action<CleaningTask> CleaningQueued;
         public event Action<CleaningTask> CleaningCompleted;
@@ -115,7 +163,7 @@ namespace HotelTycoon.Housekeeping
                 room.RoomId,
                 room.RoomNumber,
                 LocKeys.MaintenanceGuestReported,
-                _maintenanceDurationSeconds,
+                EffectiveMaintenanceDuration,
                 0d);
 
             _maintenanceTasks.Add(task);
@@ -130,7 +178,7 @@ namespace HotelTycoon.Housekeeping
                 return;
             }
 
-            CleaningTask task = new CleaningTask(room.RoomId, room.RoomNumber, _cleaningDurationSeconds);
+            CleaningTask task = new CleaningTask(room.RoomId, room.RoomNumber, EffectiveCleaningDuration);
             _cleaningTasks.Add(task);
 
             CleaningQueued?.Invoke(task);
@@ -151,7 +199,7 @@ namespace HotelTycoon.Housekeeping
                 return MaintenanceRequestResult.Unavailable;
             }
 
-            decimal cost = (decimal)_maintenanceCalloutCost;
+            decimal cost = EffectiveMaintenanceCalloutCost;
 
             if (_economy != null &&
                 !_economy.TrySpend(cost, TransactionCategory.Maintenance, $"Maintenance · room {room.RoomNumber}"))
@@ -165,8 +213,8 @@ namespace HotelTycoon.Housekeeping
                 room.RoomId,
                 room.RoomNumber,
                 issueKey,
-                _maintenanceDurationSeconds,
-                _maintenanceCalloutCost);
+                EffectiveMaintenanceDuration,
+                (double)cost);
 
             _maintenanceTasks.Add(task);
             room.SetStatus(RoomStatus.UnderMaintenance);
@@ -204,6 +252,13 @@ namespace HotelTycoon.Housekeeping
                 if (room != null && room.Status == RoomStatus.NeedsCleaning)
                 {
                     room.SetStatus(RoomStatus.Vacant);
+
+                    // A housekeeper does the supervisor's walk-through as well, so the
+                    // room is ready for the +8 inspection bonus with no player action.
+                    if (_housekeeperHired && _hotel != null)
+                    {
+                        _hotel.TryInspectRoom(room);
+                    }
                 }
 
                 TryFindLostItem(room, task);

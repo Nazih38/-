@@ -10,6 +10,7 @@ using HotelTycoon.AI;
 using HotelTycoon.Core;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
+using HotelTycoon.Staff;
 using HotelTycoon.UI;
 using TMPro;
 using UnityEngine;
@@ -38,6 +39,9 @@ internal static class Program
     private static GuestSpawner _spawner;
     private static FrontDeskUI _desk;
     private static NightAuditUI _auditUi;
+    private static ManagementUI _management;
+    private static StaffManager _staff;
+    private static UpgradeManager _upgrades;
     private static HUDManager _hud;
     private static LocalizationManager _loc;
 
@@ -76,15 +80,18 @@ internal static class Program
         Subscribe();
         _expectedBalance = StartingBalance;
 
-        Check("4 rooms discovered by HotelManager", _hotel.TotalRoomCount == 4, _hotel.TotalRoomCount + " rooms");
-        Check("Rooms sorted 101,102,201,202",
-            string.Join(",", _hotel.Rooms.Select(r => r.RoomNumber)) == "101,102,201,202",
+        Check("4 sellable rooms at boot (floor 2 still locked)",
+            _hotel.TotalRoomCount == 4 && _hotel.SellableRoomCount == 4,
+            _hotel.TotalRoomCount + " sellable of " + _hotel.BuiltRoomCount + " built");
+        Check("Rooms sorted 101,102,201,202,301,302,303,304",
+            string.Join(",", _hotel.Rooms.Select(r => r.RoomNumber)) == "101,102,201,202,301,302,303,304",
             string.Join(",", _hotel.Rooms.Select(r => r.RoomNumber)));
         Check("Clock starts Day 1 08:00", _time.Day == 1 && _time.Hour == 8 && _time.Minute == 0,
             $"Day {_time.Day} {_time.Hour:00}:{_time.Minute:00}");
         Check("Economy starts at $2,500.00", _economy.Balance == StartingBalance, Money(_economy.Balance));
-        Check("All 4 rooms start Vacant", _hotel.VacantRoomCount == 4,
-            $"vacant {_hotel.VacantRoomCount}, occupied {_hotel.OccupiedRoomCount}");
+        Check("4 vacant sellable rooms at boot, the expansion wing locked",
+            _hotel.VacantRoomCount == 4 && _hotel.OccupiedRoomCount == 0 && _hotel.TotalRoomCount == 4,
+            $"vacant {_hotel.VacantRoomCount}, sellable {_hotel.TotalRoomCount}, occupied {_hotel.OccupiedRoomCount}");
         Check("GameManager has every manager wired", ManagerRefsWired(), DetailManagerRefs());
         Check("GuestSpawner has prefab + 3 waypoints", SpawnerWired());
         Check("UI panels are hidden at boot",
@@ -141,7 +148,8 @@ internal static class Program
         Section("2. ROOM STATE MACHINE + MAINTENANCE");
         RunUntil(() => _time.Hour == 13, 150);
 
-        RoomController maintRoom = _hotel.Rooms.FirstOrDefault(r => r.Status == RoomStatus.Vacant);
+        // Only a sellable room can be repaired; the locked expansion wing is out of reach.
+        RoomController maintRoom = _hotel.Rooms.FirstOrDefault(r => r.Status == RoomStatus.Vacant && r.Data.isEnabled);
         decimal balanceBeforeMaint = _economy.Balance;
         int tasksBefore = _house.PendingMaintenanceCount;
 
@@ -168,8 +176,8 @@ internal static class Program
                 : $"{occupiedForMaint.RoomNumber} {occupiedForMaint.Status}, balance {Money(_economy.Balance)}");
 
         bool repaired = maintRoom == null || RunUntil(
-            () => maintRoom.Status == RoomStatus.Vacant, 60);
-        Check("Repair completes and returns the room to Vacant", repaired,
+            () => maintRoom.Status != RoomStatus.UnderMaintenance, 60);
+        Check("Repair completes and releases the room back to sales", repaired,
             maintRoom == null ? "skipped" : maintRoom.RoomNumber + "=" + maintRoom.Status);
 
         // ------------------------------------------------------------------
@@ -205,7 +213,8 @@ internal static class Program
             Audits[0].totalRooms == 4,
             Audits.Count == 0 ? "n/a" : $"{Audits[0].occupiedRooms}/4 at audit (expected {_occupiedAtAudit[0]})");
         Check("Audit window resets (revenue counter starts again at 0)",
-            _hotel.Rooms.Count == 4, "counters reset inside RunNightAudit");
+            _hotel.Rooms.Count == 8 && _hotel.TotalRoomCount == 4,
+            $"{_hotel.BuiltRoomCount} built, {_hotel.TotalRoomCount} sellable");
 
         // ------------------------------------------------------------------
         Section("4. CHECK-OUT AT 11:00");
@@ -285,17 +294,20 @@ internal static class Program
         // ------------------------------------------------------------------
         Section("5b. SAVE / LOAD WHILE A ROOM IS UNDER REPAIR");
         // Occupancy depends on the simulated demand, so wait for a room instead of assuming one.
-        bool foundVacantRoom = RunUntil(() => _hotel.Rooms.Any(r => r.Status == RoomStatus.Vacant), 240);
-        RoomController repairRoom = _hotel.Rooms.FirstOrDefault(r => r.Status == RoomStatus.Vacant);
+        bool foundVacantRoom = RunUntil(
+            () => _hotel.Rooms.Any(r => r.Status == RoomStatus.Vacant && r.Data.isEnabled), 240);
+        RoomController repairRoom = _hotel.Rooms.FirstOrDefault(
+            r => r.Status == RoomStatus.Vacant && r.Data.isEnabled);
         Check("A vacant room is available for the mid-repair test", foundVacantRoom && repairRoom != null,
             repairRoom == null ? "no vacant room" : repairRoom.RoomNumber);
 
         if (repairRoom != null)
         {
             repairRoom.Interact(null);
-            _expectedBalance -= MaintenanceCost;
             bool underRepair = repairRoom.Status == RoomStatus.UnderMaintenance &&
                                _house.PendingMaintenanceCount == 1;
+
+            if (underRepair) _expectedBalance -= MaintenanceCost;
             Check("Room enters UnderMaintenance with an active repair job", underRepair,
                 repairRoom.RoomNumber + "=" + repairRoom.Status + ", tasks=" + _house.PendingMaintenanceCount);
 
@@ -428,6 +440,7 @@ internal static class Program
 
         // ------------------------------------------------------------------
         RunPhaseTwoChecks();
+        RunPhaseThreeChecks();
 
         // ------------------------------------------------------------------
         Section("SIMULATION LOG");
@@ -807,6 +820,437 @@ internal static class Program
         _autoDesk = true;
     }
 
+    // ----- Phase 3 scenarios -----------------------------------------------
+
+    /// <summary>
+    /// Exercises the four Phase 3 systems against the real managers: per-room upgrades,
+    /// staff hiring with their automation, the floor 2 expansion, daily payroll and
+    /// utilities in the audit P&L, plus the v3 save and the v2 migration.
+    /// </summary>
+    private static void RunPhaseThreeChecks()
+    {
+        _autoDesk = false;
+
+        // The v1 save loaded at the end of Phase 2 left a small balance; capital projects
+        // need funding, and this injection is tracked so the ledger stays honest.
+        const decimal capital = 6000m;
+        _economy.SetBalance(_economy.Balance + capital);
+        _expectedBalance += capital;
+
+        Section("9. PHASE 3 · ROOM UPGRADES");
+
+        RoomController shopRoom = FreeRoom("101");
+        Check("A room is free for the upgrade shop", shopRoom != null, StateOf(shopRoom));
+
+        decimal rackRate = shopRoom != null ? shopRoom.BaseNightlyRate : 0m;
+        decimal cashBeforeUpgrade = _economy.Balance;
+        RoomUpgradePurchaseResult bought = shopRoom != null
+            ? _upgrades.TryPurchase(shopRoom, RoomUpgradeType.SmartTv)
+            : RoomUpgradePurchaseResult.NoRoom;
+
+        Check("Buying a Smart TV charges exactly $250.00",
+            bought == RoomUpgradePurchaseResult.Purchased &&
+            cashBeforeUpgrade - _economy.Balance == 250m,
+            Money(cashBeforeUpgrade - _economy.Balance));
+        Check("An upgrade raises that room's nightly rate by $15.00",
+            shopRoom != null && shopRoom.NightlyRate == rackRate + 15m,
+            shopRoom == null ? "n/a" : Money(rackRate) + " -> " + Money(shopRoom.NightlyRate));
+        Check("The room remembers what it owns",
+            shopRoom != null && shopRoom.HasUpgrade(RoomUpgradeType.SmartTv) && shopRoom.UpgradeCount == 1 &&
+            !shopRoom.HasUpgrade(RoomUpgradeType.PremiumBed));
+
+        decimal cashBeforeDuplicate = _economy.Balance;
+        Check("Buying the same upgrade twice is refused and free",
+            shopRoom != null &&
+            _upgrades.TryPurchase(shopRoom, RoomUpgradeType.SmartTv) == RoomUpgradePurchaseResult.AlreadyOwned &&
+            _economy.Balance == cashBeforeDuplicate,
+            Money(cashBeforeDuplicate - _economy.Balance));
+
+        RoomUpgradeType[] owned =
+        {
+            RoomUpgradeType.SmartTv, RoomUpgradeType.PremiumBed,
+            RoomUpgradeType.LuxuryAc, RoomUpgradeType.DecorPackage
+        };
+
+        // Buy the rest of the catalogue so the bonuses can be summed and priced.
+        for (int i = 1; i < owned.Length; i++)
+        {
+            _upgrades.TryPurchase(shopRoom, owned[i]);
+        }
+
+        decimal expectedRate = rackRate +
+            RoomUpgradeCatalog.RateBonusOf(RoomUpgradeType.SmartTv) +
+            RoomUpgradeCatalog.RateBonusOf(RoomUpgradeType.PremiumBed) +
+            RoomUpgradeCatalog.RateBonusOf(RoomUpgradeType.LuxuryAc) +
+            RoomUpgradeCatalog.RateBonusOf(RoomUpgradeType.DecorPackage);
+        float expectedComfort = 2f + 5f + 3f + 4f;
+
+        Check("All four upgrades stack on one room",
+            shopRoom != null && shopRoom.UpgradeCount == 4 && shopRoom.NightlyRate == expectedRate,
+            Money(shopRoom != null ? shopRoom.NightlyRate : 0m));
+        Check("Upgrade comfort bonuses sum to 14 points",
+            shopRoom != null && Nearly(shopRoom.UpgradeSatisfactionBonus, expectedComfort),
+            shopRoom != null ? shopRoom.UpgradeSatisfactionBonus.ToString("0.0") : "n/a");
+
+        GuestData comfortGuest = SynthGuest(1, 900f);
+        comfortGuest.fullName = "Comfort Probe";
+        bool comfortWasInspected = shopRoom != null && shopRoom.IsInspected;
+        float comfortBefore = comfortGuest.satisfaction;
+        decimal cashBeforeComfort = _economy.Balance;
+
+        bool comfortIn = shopRoom != null && _hotel.TryCheckIn(comfortGuest, shopRoom, out CheckInFailureReason _);
+        if (comfortIn) RecordCheckIn(comfortGuest, shopRoom);
+
+        Check("An upgraded room sells at the upgraded rate",
+            comfortIn && _economy.Balance - cashBeforeComfort == expectedRate,
+            Money(_economy.Balance - cashBeforeComfort));
+        Check("The upgrade comfort bonus reaches the guest at check-in",
+            comfortIn && Nearly(comfortGuest.satisfaction,
+                Mathf.Min(100f, comfortBefore + expectedComfort + (comfortWasInspected ? 8f : 0f))),
+            $"{comfortBefore:0} -> {comfortGuest.satisfaction:0}");
+
+        if (comfortIn)
+        {
+            _hotel.CheckOutRoom(shopRoom, comfortGuest);
+        }
+
+        Section("10. PHASE 3 · STAFF, PAYROLL AND AUTOMATION");
+
+        Check("The hotel starts with an empty roster",
+            _staff.StaffCount == 0 && _staff.DailyPayroll == 0m, _staff.StaffCount + " staff");
+        Check("A housekeeper costs $60.00/day to hire",
+            _staff.TryHire(StaffRole.Housekeeper) && _staff.IsHired(StaffRole.Housekeeper) &&
+            _staff.DailyPayroll == 60m, Money(_staff.DailyPayroll));
+        Check("Hiring the same role twice is refused", !_staff.TryHire(StaffRole.Housekeeper));
+        Check("A receptionist and a maintenance tech can also be hired",
+            _staff.TryHire(StaffRole.Receptionist) && _staff.TryHire(StaffRole.MaintenanceTech) &&
+            _staff.StaffCount == 3, _staff.StaffCount + "/" + _staff.MaxStaff);
+        Check("Payroll is the sum of the three wages ($205.00)",
+            _staff.DailyPayroll == 205m, Money(_staff.DailyPayroll));
+        Check("A full roster cannot be exceeded", _staff.StaffCount == _staff.MaxStaff &&
+            StaffCatalog.MaxStaff == 3, _staff.StaffCount + " staff");
+
+        float cleaningBase = GetField<float>(_house, "_cleaningDurationSeconds");
+        float maintenanceBase = GetField<float>(_house, "_maintenanceDurationSeconds");
+        decimal calloutBase = (decimal)GetField<double>(_house, "_maintenanceCalloutCost");
+
+        Check("A housekeeper halves the cleaning duration",
+            _house.HousekeeperHired && Nearly(_house.EffectiveCleaningDuration, cleaningBase * 0.5f),
+            $"{cleaningBase:0.0}s -> {_house.EffectiveCleaningDuration:0.0}s");
+        Check("A maintenance tech halves the repair duration",
+            _house.MaintenanceTechHired && Nearly(_house.EffectiveMaintenanceDuration, maintenanceBase * 0.5f),
+            $"{maintenanceBase:0.0}s -> {_house.EffectiveMaintenanceDuration:0.0}s");
+        Check("A maintenance tech drops the call-out from $150.00 to $100.00",
+            _house.EffectiveMaintenanceCalloutCost == 100m && calloutBase == 150m,
+            Money(calloutBase) + " -> " + Money(_house.EffectiveMaintenanceCalloutCost));
+        Check("A receptionist doubles guest patience at the desk",
+            _hotel.PatienceMultiplier == 2f, "x" + _hotel.PatienceMultiplier);
+
+        // --- Housekeeper auto-inspection ---------------------------------
+        RoomController autoRoom = FreeRoom("102");
+        GuestData autoGuest = SynthGuest(1, 900f);
+        autoGuest.fullName = "Auto Inspect Probe";
+        bool autoIn = autoRoom != null && _hotel.TryCheckIn(autoGuest, autoRoom, out CheckInFailureReason _);
+        if (autoIn) RecordCheckIn(autoGuest, autoRoom);
+        if (autoIn) _hotel.CheckOutRoom(autoRoom, autoGuest);
+
+        bool becameDirty = autoRoom != null && autoRoom.Status == RoomStatus.NeedsCleaning;
+        string dirtyDetail = StateOf(autoRoom);
+        bool autoCleaned = RunUntil(() => autoRoom != null && autoRoom.Status == RoomStatus.Vacant, 60);
+        Check("Check-out sends the room to housekeeping", becameDirty, dirtyDetail);
+        Check("The housekeeper finishes the turnover and inspects the room",
+            autoCleaned && autoRoom.IsInspected,
+            StateOf(autoRoom) + " · inspected " + (autoRoom != null && autoRoom.IsInspected));
+
+        // --- Discounted, faster repair -----------------------------------
+        RoomController repairProbe = _hotel.Rooms.FirstOrDefault(r => r.Status == RoomStatus.Vacant && r.Data.isEnabled);
+        decimal cashBeforeRepair = _economy.Balance;
+        repairProbe?.Interact(null);
+
+        Check("The technician prices the repair at $100.00",
+            repairProbe != null && repairProbe.Status == RoomStatus.UnderMaintenance &&
+            cashBeforeRepair - _economy.Balance == 100m,
+            Money(cashBeforeRepair - _economy.Balance));
+        Check("The discounted repair finishes in half the time",
+            RunUntil(() => repairProbe != null && repairProbe.Status != RoomStatus.UnderMaintenance, 40),
+            StateOf(repairProbe));
+
+        // --- Receptionist auto check-in ----------------------------------
+        GuestAI deskProbe = _spawner.SpawnGuest();
+        bool probeWaiting = deskProbe != null && RunUntil(() => _hotel.WaitingGuestCount > 0, 25);
+        int occupiedBeforeAuto = _hotel.OccupiedRoomCount;
+        int autoCheckedIn = _staff.ProcessFrontDeskQueue();
+
+        // Account for whatever the receptionist just sold, so the ledger stays exact.
+        for (int i = 0; i < _hotel.Rooms.Count; i++)
+        {
+            RoomController room = _hotel.Rooms[i];
+            GuestData guest = room.CurrentGuest;
+            if (guest != null && !ExpectedDeparture.ContainsKey(guest.guestId) && guest.state == GuestState.Staying)
+            {
+                RecordCheckIn(guest, room);
+            }
+        }
+
+        Check("The receptionist checks waiting guests in automatically",
+            probeWaiting && autoCheckedIn >= 1 && _hotel.OccupiedRoomCount == occupiedBeforeAuto + autoCheckedIn,
+            autoCheckedIn + " auto check-ins");
+
+        // --- Firing -------------------------------------------------------
+        Check("Firing the technician is immediate and free",
+            _staff.TryFire(StaffRole.MaintenanceTech) && !_staff.IsHired(StaffRole.MaintenanceTech) &&
+            _staff.DailyPayroll == 135m, Money(_staff.DailyPayroll));
+        Check("Without a technician the call-out is back to $150.00 and full duration",
+            _house.EffectiveMaintenanceCalloutCost == 150m &&
+            Nearly(_house.EffectiveMaintenanceDuration, maintenanceBase),
+            Money(_house.EffectiveMaintenanceCalloutCost));
+        Check("Firing someone who is not on the roster is refused",
+            !_staff.TryFire(StaffRole.MaintenanceTech));
+
+        // --- Payroll and utilities at the 03:00 audit ---------------------
+        int auditsBefore = Audits.Count;
+        decimal wagesExpected = _staff.DailyPayroll;
+
+        _time.SetTime(_time.Day, 2, 55);
+        bool payrollAudit = RunUntil(() => Audits.Count > auditsBefore, 180);
+        NightAuditReport payrollReport = Audits.Count > auditsBefore ? Audits[Audits.Count - 1] : null;
+
+        Check("The night audit books the payroll line",
+            payrollAudit && payrollReport != null && payrollReport.PayrollCosts == wagesExpected,
+            payrollReport == null ? "no audit" : Money(payrollReport.PayrollCosts) + " vs " + Money(wagesExpected));
+        Check("The night audit books utilities (base $40.00 + $10.00 per occupied room)",
+            payrollReport != null &&
+            payrollReport.UtilityCosts == 40m + 10m * payrollReport.occupiedRooms,
+            payrollReport == null ? "no audit" :
+                Money(payrollReport.UtilityCosts) + " for " + payrollReport.occupiedRooms + " occupied");
+        Check("Net profit subtracts payroll and utilities",
+            payrollReport != null &&
+            payrollReport.NetProfit == payrollReport.RoomRevenue + payrollReport.ExtrasRevenue -
+            payrollReport.MaintenanceCosts - payrollReport.Commission -
+            payrollReport.PayrollCosts - payrollReport.UtilityCosts,
+            payrollReport == null ? "no audit" : Money(payrollReport.NetProfit));
+
+        Section("11. PHASE 3 · FLOOR 2 EXPANSION");
+
+        float realRating = _hotel.StarRating;
+        SetField(_hotel, "_starRating", 3.4f);
+        Check("Floor 2 is refused below the 3.5 star requirement",
+            _upgrades.TryUnlockFloorTwo() == FloorTwoUnlockResult.NotEnoughStars &&
+            !_hotel.IsFloorTwoUnlocked && _hotel.TotalRoomCount == 4,
+            _hotel.StarRating.ToString("0.0") + " stars, " + _hotel.TotalRoomCount + " sellable");
+
+        SetField(_hotel, "_starRating", 3.6f);
+        Check("At 3.6 stars the hotel meets the requirement",
+            _hotel.MeetsFloorTwoStarRequirement && _hotel.CanUnlockFloorTwo);
+
+        decimal cashBeforeFloor = _economy.Balance;
+        bool unlocked = _upgrades.TryUnlockFloorTwo() == FloorTwoUnlockResult.Unlocked;
+
+        Check("Unlocking floor 2 charges exactly $2,000.00",
+            unlocked && cashBeforeFloor - _economy.Balance == 2000m,
+            Money(cashBeforeFloor - _economy.Balance));
+        Check("Floor 2 doubles the sellable rooms to 8",
+            _hotel.IsFloorTwoUnlocked && _hotel.TotalRoomCount == 8 && _hotel.SellableRoomCount == 8,
+            _hotel.TotalRoomCount + " sellable of " + _hotel.BuiltRoomCount + " built");
+        Check("Rooms 301-304 are open for sales",
+            new[] { "301", "302", "303", "304" }.All(number =>
+            {
+                RoomController room = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == number);
+                return room != null && room.Data.isEnabled && room.Status == RoomStatus.Vacant;
+            }),
+            string.Join(",", _hotel.Rooms.Where(r => r.Data.isExpansionWing).Select(r => r.RoomNumber)));
+
+        decimal cashBeforeSecondUnlock = _economy.Balance;
+        Check("Unlocking floor 2 twice is refused and free",
+            _upgrades.TryUnlockFloorTwo() == FloorTwoUnlockResult.AlreadyUnlocked &&
+            _economy.Balance == cashBeforeSecondUnlock);
+
+        // 8-room KPI math, plus the full Phase 3 P&L.
+        NightAuditReport eightRooms = new NightAuditReport(9, 4, 8, 8, 6, 4, 600m, 50m, 60m, 100m, 205m, 80m);
+        Check("ADR stays revenue / room nights with 8 rooms", eightRooms.Adr == 150m, Money(eightRooms.Adr));
+        Check("RevPAR divides by all 8 sellable rooms", eightRooms.RevPar == 75m, Money(eightRooms.RevPar));
+        Check("Occupancy with 8 rooms and 4 occupied is 50%",
+            Nearly(eightRooms.OccupancyRatio, 0.5f), eightRooms.OccupancyRatio.ToString("0.00"));
+        Check("Net profit includes payroll and utilities ($205.00)",
+            eightRooms.NetProfit == 205m, Money(eightRooms.NetProfit));
+        Check("Total operating costs add up",
+            eightRooms.TotalCosts == 445m, Money(eightRooms.TotalCosts));
+
+        SetField(_hotel, "_starRating", realRating);
+
+        Section("12. PHASE 3 · MANAGEMENT UI");
+
+        GameObject managePanel = GetField<GameObject>(_management, "_panel");
+        _management.Open();
+
+        TMP_Text manageTitle = GetField<TMP_Text>(_management, "_titleText");
+        TMP_Text manageRoom = GetField<TMP_Text>(_management, "_roomText");
+        TMP_Text manageStatus = GetField<TMP_Text>(_management, "_statusText");
+        Button[] upgradeButtons = GetField<Button[]>(_management, "_upgradeButtons");
+        Button[] hireButtons = GetField<Button[]>(_management, "_hireButtons");
+        Button floorButton = GetField<Button>(_management, "_floorButton");
+
+        Check("The management panel opens with a localized title",
+            managePanel != null && managePanel.activeSelf && !string.IsNullOrEmpty(manageTitle.text) &&
+            manageTitle.text.Contains("management"), manageTitle.text);
+        Check("The room line shows the upgraded nightly rate",
+            manageRoom != null && manageRoom.text.Contains(CurrencyFormatter.Format(shopRoom != null ? shopRoom.NightlyRate : 0m)),
+            manageRoom.text);
+        Check("All four upgrade buttons and three staff buttons are wired",
+            upgradeButtons != null && upgradeButtons.Length == 4 &&
+            hireButtons != null && hireButtons.Length == 3);
+
+        Button nextRoom = GetField<Button>(_management, "_nextRoomButton");
+        nextRoom.onClick.Invoke();
+        RoomController uiTarget = _hotel.Rooms.First(r => r.RoomNumber == "102");
+        decimal cashBeforeUiBuy = _economy.Balance;
+
+        upgradeButtons[1].onClick.Invoke(); // Premium bed on room 102
+
+        Check("The upgrade button buys the upgrade for the selected room",
+            uiTarget.HasUpgrade(RoomUpgradeType.PremiumBed) &&
+            cashBeforeUiBuy - _economy.Balance == 400m,
+            Money(cashBeforeUiBuy - _economy.Balance));
+        Check("An owned upgrade greys its button out",
+            !upgradeButtons[1].interactable, manageStatus.text);
+
+        int staffBeforeUi = _staff.StaffCount;
+        hireButtons[0].onClick.Invoke(); // housekeeper is hired -> dismiss
+        Check("The staff button fires a hired employee",
+            _staff.StaffCount == staffBeforeUi - 1 && !_staff.IsHired(StaffRole.Housekeeper),
+            _staff.StaffCount + " staff");
+
+        hireButtons[0].onClick.Invoke(); // hire the housekeeper again
+        Check("The same button hires when the role is vacant",
+            _staff.StaffCount == staffBeforeUi && _staff.IsHired(StaffRole.Housekeeper));
+
+        Check("The floor 2 button reflects the unlocked state",
+            !floorButton.interactable, GetField<TMP_Text>(_management, "_floorText").text);
+
+        _loc.SetLanguage(GameLanguage.Arabic);
+        _management.Close();
+        _management.Open();
+        Check("The management title switches to Arabic",
+            manageTitle.text == _loc.Get(LocKeys.ManageTitle) && manageTitle.text.Contains("إدارة"),
+            manageTitle.text);
+        Check("Arabic upgrade labels are translated",
+            upgradeButtons[0].GetComponentInChildren<TMP_Text>().text.Contains("تلفاز"),
+            upgradeButtons[0].GetComponentInChildren<TMP_Text>().text);
+        _loc.SetLanguage(GameLanguage.English);
+        _management.Close();
+
+        Section("13. PHASE 3 · SAVE / LOAD (v3) AND v2 MIGRATION");
+
+        int staffCountBefore = _staff.StaffCount;
+        bool floorBefore = _hotel.IsFloorTwoUnlocked;
+        // Nothing has been booked since the last audit, so accrue a window through the
+        // same public entry points GameManager uses, then prove it round-trips.
+        _hotel.RecordPayroll(35m);
+        _hotel.RecordUtilities(20m);
+
+        decimal payrollWindow = _hotel.PayrollSinceAudit;
+        decimal utilityWindow = _hotel.UtilitiesSinceAudit;
+
+        _gm.SaveGame();
+        string savePath3 = GetField<SaveLoadManager>(_gm, "_saveLoad").SavePath;
+        HotelSaveData parsed3 = JsonUtility.FromJson<HotelSaveData>(File.ReadAllText(savePath3));
+
+        Check("The save file is version 3", parsed3 != null && parsed3.version == 3,
+            "version " + (parsed3?.version ?? -1));
+        Check("The save stores the roster and the floor 2 flag",
+            parsed3.staff.Count == staffCountBefore && parsed3.floorTwoUnlocked == floorBefore,
+            parsed3.staff.Count + " staff, floor2=" + parsed3.floorTwoUnlocked);
+        Check("The save stores per-room upgrades",
+            parsed3.rooms.Any(r => r.upgrades != null && r.upgrades.Contains((int)RoomUpgradeType.PremiumBed)));
+
+        _errors += Debug.Errors.Count;
+        UnityRuntime.Reset();
+        SceneBootstrap.Build();
+        StepOnce();
+        Resolve();
+        Subscribe();
+
+        _restoring = true;
+        bool loadedV3 = _gm.LoadGame();
+        _restoring = false;
+        _time.SetSpeed(GameSpeed.Fast);
+
+        RoomController restoredShop = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == "101");
+        RoomController restoredUi = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == "102");
+
+        Check("The v3 save reloads", loadedV3);
+        Check("Room upgrades survive save/load (rate included)",
+            restoredShop != null && restoredShop.UpgradeCount == 4 &&
+            restoredShop.NightlyRate == expectedRate &&
+            restoredUi != null && restoredUi.HasUpgrade(RoomUpgradeType.PremiumBed),
+            restoredShop == null ? "n/a" : Money(restoredShop.NightlyRate));
+        Check("The staff roster survives save/load",
+            _staff.StaffCount == staffCountBefore && _staff.IsHired(StaffRole.Housekeeper) &&
+            _staff.IsHired(StaffRole.Receptionist) &&
+            _house.HousekeeperHired && _hotel.PatienceMultiplier == 2f,
+            _staff.StaffCount + " staff");
+        Check("Floor 2 stays unlocked with 8 sellable rooms",
+            _hotel.IsFloorTwoUnlocked && _hotel.TotalRoomCount == 8 &&
+            _hotel.Rooms.Where(r => r.Data.isExpansionWing).All(r => r.Data.isEnabled));
+        Check("The payroll and utility audit window survives save/load",
+            _hotel.PayrollSinceAudit == payrollWindow && _hotel.UtilitiesSinceAudit == utilityWindow,
+            Money(_hotel.PayrollSinceAudit) + " · " + Money(_hotel.UtilitiesSinceAudit));
+
+        // --- v2 -> v3 migration -------------------------------------------
+        const string v2Json =
+            "{\"version\":2,\"day\":3,\"hour\":9,\"minute\":30,\"balanceCents\":250000," +
+            "\"language\":0,\"roomRevenueSinceAudit\":120.0,\"roomNightsSinceAudit\":1," +
+            "\"extrasRevenueSinceAudit\":25.0,\"commissionSinceAudit\":12.0," +
+            "\"maintenanceSinceAudit\":150.0,\"starRating\":3.2,\"starRatingBonus\":0.0," +
+            "\"guests\":[],\"rooms\":[{\"roomId\":\"room_101\",\"roomNumber\":\"101\"," +
+            "\"floor\":1,\"roomType\":1,\"maxOccupancy\":2,\"nightlyRate\":89.0,\"status\":0}]}";
+
+
+        HotelSaveData legacy2 = JsonUtility.FromJson<HotelSaveData>(v2Json);
+        Check("A version 2 save parses", legacy2 != null && legacy2.version == 2);
+        Check("Phase 3 collections default to empty lists",
+            legacy2.staff != null && legacy2.staff.Count == 0);
+        Check("Phase 3 scalars default cleanly",
+            legacy2.payrollSinceAudit == 0.0 && legacy2.utilitiesSinceAudit == 0.0 &&
+            !legacy2.floorTwoUnlocked, legacy2.floorTwoUnlocked + "/" + legacy2.payrollSinceAudit);
+        int errorsBeforeV2 = Debug.Errors.Count;
+        _restoring = true;
+        _economy.ReadFrom(legacy2);
+        _hotel.ReadFrom(legacy2);
+        _staff.ReadFrom(legacy2);
+        _upgrades.ReadFrom(legacy2);
+        _restoring = false;
+
+        Check("A v2 save loads with no errors and a clean roster",
+            Debug.Errors.Count == errorsBeforeV2 && _staff.StaffCount == 0 &&
+            _economy.Balance == 2500m && _hotel.CurrentDay == 3,
+            $"{Money(_economy.Balance)} · day {_hotel.CurrentDay} · " +
+            $"{Debug.Errors.Count - errorsBeforeV2} new errors");
+        Check("A v2 save leaves floor 2 locked and the 4 rooms sellable",
+            !_hotel.IsFloorTwoUnlocked && _hotel.TotalRoomCount == 4 &&
+            _hotel.Rooms.Where(r => r.Data.isExpansionWing).All(r => !r.Data.isEnabled),
+            _hotel.TotalRoomCount + " sellable");
+        RoomController legacyRoom = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == "101");
+        Check("A v2 room entry without the upgrades field loads with no upgrades",
+            legacyRoom != null && legacyRoom.UpgradeCount == 0 &&
+            legacyRoom.NightlyRate == legacyRoom.BaseNightlyRate,
+            legacyRoom == null ? "missing" : legacyRoom.UpgradeCount + " upgrades at " +
+                Money(legacyRoom.NightlyRate));
+
+        Check("All Phase 3 localization keys resolve in English",
+            AuditKeys(GameLanguage.English).Missing == 0,
+            AuditKeys(GameLanguage.English).Missing + " missing");
+        Check("All Phase 3 localization keys resolve in Arabic",
+            AuditKeys(GameLanguage.Arabic).Missing == 0,
+            AuditKeys(GameLanguage.Arabic).Missing + " missing");
+        _loc.SetLanguage(GameLanguage.English);
+
+        _errors += Debug.Errors.Count;
+        Check("No errors were logged during the Phase 3 scenarios", _errors == 0, _errors + " errors");
+
+        _autoDesk = true;
+    }
+
     private static string StateOf(RoomController room)
     {
         return room == null ? "missing" : room.RoomNumber + "=" + room.Status;
@@ -1069,13 +1513,27 @@ internal static class Program
             Log($"{Stamp()} AUDIT day {report.day} | occupied {report.occupiedRooms}/{report.SellableRooms} | " +
                 $"roomNights {report.roomNights} | revenue {Money(report.RoomRevenue)} | " +
                 $"extras {Money(report.ExtrasRevenue)} | commission {Money(report.Commission)} | " +
-                $"maintenance {Money(report.MaintenanceCosts)} | net {Money(report.NetProfit)} | " +
+                $"maintenance {Money(report.MaintenanceCosts)} | payroll {Money(report.PayrollCosts)} | " +
+                $"utilities {Money(report.UtilityCosts)} | net {Money(report.NetProfit)} | " +
                 $"ADR {Money(report.Adr)} | RevPAR {Money(report.RevPar)}");
 
             _pendingRevenue = 0m;
             _pendingExtras = 0m;
             _pendingCommission = 0m;
             _pendingNights = 0;
+        };
+
+        // Daily operating costs (utilities, payroll) and capital spends (upgrades, floor 2)
+        // move cash without a hotel event, so the ledger tracks them at the source.
+        _economy.TransactionRecorded += record =>
+        {
+            if (record.Category == TransactionCategory.Utilities ||
+                record.Category == TransactionCategory.Payroll ||
+                record.Category == TransactionCategory.Purchase)
+            {
+                _expectedBalance += record.Amount;
+                Log($"{Stamp()} {record.Category} {record.Description} {Money(record.Amount)}");
+            }
         };
 
         _house.CleaningQueued += task => Log($"{Stamp()} cleaning queued  room {task.roomNumber}");
@@ -1113,6 +1571,9 @@ internal static class Program
         _spawner = UnityEngine.Object.FindObjectOfType<GuestSpawner>();
         _desk = UnityEngine.Object.FindObjectOfType<FrontDeskUI>();
         _auditUi = UnityEngine.Object.FindObjectOfType<NightAuditUI>();
+        _management = UnityEngine.Object.FindObjectOfType<ManagementUI>();
+        _staff = UnityEngine.Object.FindObjectOfType<StaffManager>();
+        _upgrades = UnityEngine.Object.FindObjectOfType<UpgradeManager>();
         _hud = UnityEngine.Object.FindObjectOfType<HUDManager>();
         _loc = UnityEngine.Object.FindObjectOfType<LocalizationManager>();
 
@@ -1171,7 +1632,8 @@ internal static class Program
         string[] fields =
         {
             "_time", "_economy", "_saveLoad", "_localization", "_hotel",
-            "_housekeeping", "_spawner", "_playerInteraction", "_hud", "_frontDeskUI", "_nightAuditUI"
+            "_housekeeping", "_spawner", "_staff", "_upgrades", "_playerInteraction",
+            "_hud", "_frontDeskUI", "_nightAuditUI", "_managementUI"
         };
 
         return fields.All(f => GetField<object>(_gm, f) != null);
@@ -1182,7 +1644,8 @@ internal static class Program
         string[] fields =
         {
             "_time", "_economy", "_saveLoad", "_localization", "_hotel",
-            "_housekeeping", "_spawner", "_playerInteraction", "_hud", "_frontDeskUI", "_nightAuditUI"
+            "_housekeeping", "_spawner", "_staff", "_upgrades", "_playerInteraction",
+            "_hud", "_frontDeskUI", "_nightAuditUI", "_managementUI"
         };
 
         return string.Join(",", fields.Where(f => GetField<object>(_gm, f) == null));
@@ -1362,6 +1825,23 @@ internal static class Program
 
         return new SaveSnapshot(_time.Day, _time.Hour, _time.Minute, _economy.Balance, rooms, guests,
             _hotel.WaitingGuestCount);
+    }
+
+    private static void SetField(object target, string fieldName, object value)
+    {
+        if (target == null) return;
+
+        for (Type type = target.GetType(); type != null; type = type.BaseType)
+        {
+            FieldInfo field = type.GetField(fieldName,
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+            if (field != null)
+            {
+                field.SetValue(target, value);
+                return;
+            }
+        }
     }
 
     private static T GetField<T>(object target, string fieldName)

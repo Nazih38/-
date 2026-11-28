@@ -92,8 +92,12 @@ namespace HotelTycoon.AI
             {
                 yield return MoveTo(_frontDeskPoint);
 
+                // A receptionist slows queue patience decay by half, so the guest waits
+                // twice as long before giving up (Phase 3).
+                float patience = _patienceSeconds * (_hotel != null ? _hotel.PatienceMultiplier : 1f);
                 float waited = 0f;
-                while (_data.state == GuestState.Waiting && waited < _patienceSeconds)
+
+                while (_data.state == GuestState.Waiting && waited < patience)
                 {
                     waited += Time.deltaTime;
                     yield return null;

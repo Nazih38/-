@@ -37,6 +37,9 @@ namespace HotelTycoon.Hotel
     /// </summary>
     public sealed class HotelManager : MonoBehaviour, ISaveable
     {
+        /// <summary>Reputation needed before the floor 2 expansion can be bought.</summary>
+        public const float FloorTwoRequiredStars = 3.5f;
+
         [Header("Rooms")]
         [Tooltip("Parent of every RoomController. Defaults to this transform.")]
         [SerializeField] private Transform _roomsRoot;
@@ -59,6 +62,13 @@ namespace HotelTycoon.Hotel
         [Tooltip("How many recent reviews feed the rolling star rating.")]
         [SerializeField, Min(1)] private int _reviewWindow = 20;
 
+        [Header("Daily utilities (Phase 3)")]
+        [Tooltip("Flat daily utility fee charged at the 03:00 audit.")]
+        [SerializeField, Min(0)] private double _utilityBaseCost = 40d;
+
+        [Tooltip("Extra utility cost for every occupied room.")]
+        [SerializeField, Min(0)] private double _utilityPerOccupiedRoom = 10d;
+
         private readonly List<RoomController> _rooms = new List<RoomController>();
         private readonly List<GuestAI> _arrivingGuests = new List<GuestAI>();
         private readonly List<GuestData> _waitingGuests = new List<GuestData>();
@@ -72,14 +82,39 @@ namespace HotelTycoon.Hotel
         private decimal _extrasSinceAudit;
         private decimal _commissionSinceAudit;
         private decimal _maintenanceSinceAudit;
+        private decimal _payrollSinceAudit;
+        private decimal _utilitiesSinceAudit;
         private int _roomNightsSinceAudit;
+
+        private bool _receptionistHired;
+        private bool _floorTwoUnlocked;
 
         private decimal _starRatingBonus;
         private float _starRating = 3f;
         private int _currentDay = 1;
 
         public IReadOnlyList<RoomController> Rooms => _rooms;
-        public int TotalRoomCount => _rooms.Count;
+
+        /// <summary>Every room built in the scene, including the locked expansion wing.</summary>
+        public int BuiltRoomCount => _rooms.Count;
+
+        /// <summary>Rooms the hotel can actually sell tonight (locked wing excluded).</summary>
+        public int TotalRoomCount
+        {
+            get
+            {
+                int enabled = 0;
+                for (int i = 0; i < _rooms.Count; i++)
+                {
+                    if (_rooms[i] != null && _rooms[i].Data.isEnabled)
+                    {
+                        enabled++;
+                    }
+                }
+
+                return enabled;
+            }
+        }
         public int VacantRoomCount { get; private set; }
         public int OccupiedRoomCount { get; private set; }
         public int GuestsInHouseCount { get; private set; }
@@ -100,6 +135,40 @@ namespace HotelTycoon.Hotel
         public decimal ExtrasSinceAudit => _extrasSinceAudit;
         public decimal CommissionSinceAudit => _commissionSinceAudit;
         public decimal MaintenanceSinceAudit => _maintenanceSinceAudit;
+        public decimal PayrollSinceAudit => _payrollSinceAudit;
+        public decimal UtilitiesSinceAudit => _utilitiesSinceAudit;
+
+        /// <summary>Utility bill the next audit will book, based on tonight's occupancy.</summary>
+        public decimal PendingUtilities =>
+            (decimal)_utilityBaseCost + (decimal)_utilityPerOccupiedRoom * OccupiedRoomCount;
+
+        /// <summary>True once the floor 2 expansion has been bought.</summary>
+        public bool IsFloorTwoUnlocked => _floorTwoUnlocked;
+
+        public bool MeetsFloorTwoStarRequirement => _starRating >= FloorTwoRequiredStars;
+
+        public bool HasLockedExpansionRooms
+        {
+            get
+            {
+                for (int i = 0; i < _rooms.Count; i++)
+                {
+                    RoomController room = _rooms[i];
+                    if (room != null && room.Data.isExpansionWing && !room.Data.isEnabled)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        public bool CanUnlockFloorTwo =>
+            !_floorTwoUnlocked && MeetsFloorTwoStarRequirement && HasLockedExpansionRooms;
+
+        /// <summary>Guests wait twice as long when a receptionist is on the desk.</summary>
+        public float PatienceMultiplier => _receptionistHired ? 2f : 1f;
 
         /// <summary>Rolling 1.0 - 5.0 reputation, driven by the last reviews plus tips.</summary>
         public float StarRating => _starRating;
@@ -140,6 +209,7 @@ namespace HotelTycoon.Hotel
                     RoomController room = _rooms[i];
                     if (room != null && room.Data.isEnabled)
                     {
+                        // Upgraded rooms command a higher rate, so guest budgets follow it.
                         total += room.NightlyRate;
                         count++;
                     }
@@ -180,6 +250,12 @@ namespace HotelTycoon.Hotel
 
         public event Action<GuestData> GuestBlacklistedByDesk;
         public event Action<RoomController> RoomInspected;
+
+        /// <summary>room, upgrade. Fired after UpgradeManager has already taken payment.</summary>
+        public event Action<RoomController, RoomUpgradeType> RoomUpgraded;
+
+        /// <summary>Raised once when the floor 2 expansion opens its extra rooms.</summary>
+        public event Action FloorTwoUnlocked;
 
         public event Action<NightAuditReport> NightAuditCompleted;
 
@@ -226,10 +302,14 @@ namespace HotelTycoon.Hotel
             _extrasSinceAudit = 0m;
             _commissionSinceAudit = 0m;
             _maintenanceSinceAudit = 0m;
+            _payrollSinceAudit = 0m;
+            _utilitiesSinceAudit = 0m;
             _roomNightsSinceAudit = 0;
             _starRatingBonus = 0m;
             _starRating = 3f;
             _currentDay = 1;
+            _receptionistHired = false;
+            _floorTwoUnlocked = false;
 
             RefreshState();
             RecalculateStarRating();
@@ -456,6 +536,14 @@ namespace HotelTycoon.Hotel
             if (guest.roomWasInspected)
             {
                 guest.AdjustSatisfaction(8f);
+            }
+
+            // Room upgrades are permanent comfort: every guest feels them at check-in,
+            // so the bonus reaches the review and the rolling star rating.
+            float upgradeBonus = room.UpgradeSatisfactionBonus;
+            if (upgradeBonus > 0f)
+            {
+                guest.AdjustSatisfaction(upgradeBonus);
             }
 
             room.AssignGuest(guest);
@@ -814,6 +902,58 @@ namespace HotelTycoon.Hotel
             return LostItemReturnResult.NotFound;
         }
 
+        // ----- Progression ---------------------------------------------------
+
+        /// <summary>
+        /// Installs an upgrade that UpgradeManager has already paid for. Returns false
+        /// for a duplicate, an unknown type or a room that is closed to sales.
+        /// </summary>
+        public bool ApplyRoomUpgrade(RoomController room, RoomUpgradeType type)
+        {
+            if (room == null || !room.Data.isEnabled || !room.ApplyUpgrade(type))
+            {
+                return false;
+            }
+
+            RefreshState();
+            RoomUpgraded?.Invoke(room, type);
+            return true;
+        }
+
+        /// <summary>
+        /// Opens the floor 2 wing: every expansion room becomes sellable, so occupancy,
+        /// ADR, RevPAR, housekeeping and the save file all pick them up automatically.
+        /// The star requirement and the payment are checked before this is called.
+        /// </summary>
+        public bool UnlockFloorTwo()
+        {
+            if (_floorTwoUnlocked)
+            {
+                return false;
+            }
+
+            bool opened = false;
+            for (int i = 0; i < _rooms.Count; i++)
+            {
+                RoomController room = _rooms[i];
+                if (room != null && room.Data.isExpansionWing)
+                {
+                    room.SetEnabled(true);
+                    opened = true;
+                }
+            }
+
+            if (!opened)
+            {
+                return false;
+            }
+
+            _floorTwoUnlocked = true;
+            RefreshState();
+            FloorTwoUnlocked?.Invoke();
+            return true;
+        }
+
         // ----- Inspection ----------------------------------------------------
 
         /// <summary>Marks a clean room as inspected, ready for the next arrival.</summary>
@@ -841,7 +981,7 @@ namespace HotelTycoon.Hotel
         /// audit. Charges were taken at check-in (and at check-out for extras), so this
         /// is a read-and-report step that also publishes the real PMS KPIs.
         /// </summary>
-        public void RunNightAudit(int day)
+        public NightAuditReport RunNightAudit(int day)
         {
             _currentDay = Mathf.Max(1, day);
             RefreshState();
@@ -856,15 +996,44 @@ namespace HotelTycoon.Hotel
                 _roomRevenueSinceAudit,
                 _extrasSinceAudit,
                 _commissionSinceAudit,
-                _maintenanceSinceAudit);
+                _maintenanceSinceAudit,
+                _payrollSinceAudit,
+                _utilitiesSinceAudit);
 
             _roomNightsSinceAudit = 0;
             _roomRevenueSinceAudit = 0m;
             _extrasSinceAudit = 0m;
             _commissionSinceAudit = 0m;
             _maintenanceSinceAudit = 0m;
+            _payrollSinceAudit = 0m;
+            _utilitiesSinceAudit = 0m;
 
             NightAuditCompleted?.Invoke(report);
+            return report;
+        }
+
+        /// <summary>Payroll paid by StaffManager for this audit window.</summary>
+        public void RecordPayroll(decimal amount)
+        {
+            if (amount > 0m)
+            {
+                _payrollSinceAudit += amount;
+            }
+        }
+
+        /// <summary>Utility bill charged by GameManager for this audit window.</summary>
+        public void RecordUtilities(decimal amount)
+        {
+            if (amount > 0m)
+            {
+                _utilitiesSinceAudit += amount;
+            }
+        }
+
+        /// <summary>Pushed by StaffManager: a receptionist slows patience decay by half.</summary>
+        public void SetReceptionistHired(bool hired)
+        {
+            _receptionistHired = hired;
         }
 
         /// <summary>
@@ -1001,13 +1170,18 @@ namespace HotelTycoon.Hotel
                     continue;
                 }
 
-                if (room.Status == RoomStatus.Occupied)
+                // Locked rooms (floor 2 wing before it opens) exist in the scene but are
+                // not part of the hotel's capacity, so demand never outruns real rooms.
+                if (room.Data.isEnabled)
                 {
-                    occupied++;
-                }
-                else if (room.Status == RoomStatus.Vacant)
-                {
-                    vacant++;
+                    if (room.Status == RoomStatus.Occupied)
+                    {
+                        occupied++;
+                    }
+                    else if (room.Status == RoomStatus.Vacant)
+                    {
+                        vacant++;
+                    }
                 }
 
                 // Occupancy and RevPAR only consider rooms that could actually be sold.
@@ -1084,6 +1258,9 @@ namespace HotelTycoon.Hotel
             data.extrasRevenueSinceAudit = (double)_extrasSinceAudit;
             data.commissionSinceAudit = (double)_commissionSinceAudit;
             data.maintenanceSinceAudit = (double)_maintenanceSinceAudit;
+            data.payrollSinceAudit = (double)_payrollSinceAudit;
+            data.utilitiesSinceAudit = (double)_utilitiesSinceAudit;
+            data.floorTwoUnlocked = _floorTwoUnlocked;
 
             data.folios.Clear();
             foreach (KeyValuePair<string, FolioData> pair in _folios)
@@ -1122,7 +1299,12 @@ namespace HotelTycoon.Hotel
             _extrasSinceAudit = (decimal)data.extrasRevenueSinceAudit;
             _commissionSinceAudit = (decimal)data.commissionSinceAudit;
             _maintenanceSinceAudit = (decimal)data.maintenanceSinceAudit;
+            _payrollSinceAudit = (decimal)data.payrollSinceAudit;
+            _utilitiesSinceAudit = (decimal)data.utilitiesSinceAudit;
             _currentDay = Mathf.Max(1, data.day);
+
+            // Floor 2 state is restored from the save; v1/v2 saves leave it locked.
+            _floorTwoUnlocked = data.floorTwoUnlocked;
 
             if (data.rooms != null)
             {
@@ -1134,6 +1316,16 @@ namespace HotelTycoon.Hotel
                     {
                         room.ApplyState(saved, null);
                     }
+                }
+            }
+
+            // Rooms in the expansion wing follow the unlocked flag, never a stale scene default.
+            for (int i = 0; i < _rooms.Count; i++)
+            {
+                RoomController room = _rooms[i];
+                if (room != null && room.Data.isExpansionWing)
+                {
+                    room.SetEnabled(_floorTwoUnlocked);
                 }
             }
 

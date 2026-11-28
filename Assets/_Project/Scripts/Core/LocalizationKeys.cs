@@ -128,6 +128,53 @@ namespace HotelTycoon.Core
         public const string ChannelWalkIn = "channel.walkIn";
         public const string ChannelOta = "channel.ota";
 
+        // Management screen (Phase 3)
+        public const string ManageTitle = "manage.title";
+        public const string ManageBalance = "manage.balance";
+        public const string ManageClose = "manage.close";
+        public const string ManageHint = "manage.hint";
+        public const string ManageNoRooms = "manage.noRooms";
+        public const string ManageRoomLine = "manage.roomLine";
+        public const string ManageUpgradeBuy = "manage.upgradeBuy";
+        public const string ManageUpgradeOwned = "manage.upgradeOwned";
+        public const string ManageUpgradeNone = "manage.upgradeNone";
+        public const string ManageUpgradeUnavailable = "manage.upgradeUnavailable";
+        public const string ManagePurchased = "manage.purchased";
+        public const string ManageAlreadyOwned = "manage.alreadyOwned";
+        public const string ManageNoCash = "manage.noCash";
+        public const string ManageRosterFull = "manage.rosterFull";
+        public const string ManageStaffLine = "manage.staffLine";
+        public const string ManageStaffHired = "manage.staffHired";
+        public const string ManagePayrollLine = "manage.payrollLine";
+        public const string ManageFloorButton = "manage.floorButton";
+        public const string ManageFloorRequirements = "manage.floorRequirements";
+        public const string ManageFloorUnlocked = "manage.floorUnlocked";
+        public const string ManageFloorUnlockedShort = "manage.floorUnlockedShort";
+        public const string ManageFloorNotEnoughStars = "manage.floorNotEnoughStars";
+
+        // Room upgrades
+        public const string UpgradeSmartTv = "upgrade.smartTv";
+        public const string UpgradePremiumBed = "upgrade.premiumBed";
+        public const string UpgradeLuxuryAc = "upgrade.luxuryAc";
+        public const string UpgradeDecorPackage = "upgrade.decorPackage";
+
+        // Staff roles
+        public const string StaffNone = "staff.none";
+        public const string StaffHousekeeper = "staff.housekeeper";
+        public const string StaffReceptionist = "staff.receptionist";
+        public const string StaffMaintenanceTech = "staff.maintenanceTech";
+
+        // Phase 3 notifications
+        public const string NoticeStaffHired = "notice.staffHired";
+        public const string NoticeStaffFired = "notice.staffFired";
+        public const string NoticePayroll = "notice.payroll";
+        public const string NoticeRoomUpgraded = "notice.roomUpgraded";
+        public const string NoticeFloorTwo = "notice.floorTwo";
+
+        // Night audit P&L lines (Phase 3)
+        public const string NightAuditPayroll = "audit.payroll";
+        public const string NightAuditUtilities = "audit.utilities";
+
         // Maintenance task descriptions
         public const string MaintenanceGuestReported = "maintenance.guestReported";
     }

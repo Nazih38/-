@@ -13,7 +13,7 @@ namespace HotelTycoon.Hotel
     ///   Occupancy = occupied rooms / sellable rooms (rooms out of order are excluded)
     ///   ADR       = room revenue / room nights sold
     ///   RevPAR    = room revenue / sellable rooms
-    ///   Net       = room revenue + extras - maintenance - OTA commissions
+    ///   Net       = room revenue + extras - maintenance - commissions - payroll - utilities
     /// </summary>
     [Serializable]
     public sealed class NightAuditReport
@@ -32,10 +32,21 @@ namespace HotelTycoon.Hotel
         public double commission;
         public double maintenanceCosts;
 
+        [Tooltip("Daily wages actually paid at this audit (Phase 3).")]
+        public double payrollCosts;
+
+        [Tooltip("Base utility fee plus per-occupied-room usage for the day (Phase 3).")]
+        public double utilityCosts;
+
         public decimal RoomRevenue => (decimal)roomRevenue;
         public decimal ExtrasRevenue => (decimal)extrasRevenue;
         public decimal Commission => (decimal)commission;
         public decimal MaintenanceCosts => (decimal)maintenanceCosts;
+        public decimal PayrollCosts => (decimal)payrollCosts;
+        public decimal UtilityCosts => (decimal)utilityCosts;
+
+        /// <summary>Every operating cost booked today, for a quick one-glance figure.</summary>
+        public decimal TotalCosts => MaintenanceCosts + Commission + PayrollCosts + UtilityCosts;
 
         /// <summary>Rooms that could be sold. Falls back to the room count for old payloads.</summary>
         public int SellableRooms => sellableRooms > 0 ? sellableRooms : totalRooms;
@@ -49,7 +60,8 @@ namespace HotelTycoon.Hotel
         /// <summary>Revenue per available room, including rooms that stayed empty.</summary>
         public decimal RevPar => SellableRooms <= 0 ? 0m : RoomRevenue / SellableRooms;
 
-        public decimal NetProfit => RoomRevenue + ExtrasRevenue - MaintenanceCosts - Commission;
+        public decimal NetProfit =>
+            RoomRevenue + ExtrasRevenue - MaintenanceCosts - Commission - PayrollCosts - UtilityCosts;
 
         public NightAuditReport()
         {
@@ -72,6 +84,25 @@ namespace HotelTycoon.Hotel
             decimal extrasRevenue,
             decimal commission,
             decimal maintenanceCosts)
+            : this(day, occupiedRooms, totalRooms, sellableRooms, guestsInHouse, roomNights,
+                roomRevenue, extrasRevenue, commission, maintenanceCosts, 0m, 0m)
+        {
+        }
+
+        /// <summary>Full Phase 3 P&L constructor, including payroll and utilities.</summary>
+        public NightAuditReport(
+            int day,
+            int occupiedRooms,
+            int totalRooms,
+            int sellableRooms,
+            int guestsInHouse,
+            int roomNights,
+            decimal roomRevenue,
+            decimal extrasRevenue,
+            decimal commission,
+            decimal maintenanceCosts,
+            decimal payrollCosts,
+            decimal utilityCosts)
         {
             this.day = day;
             this.occupiedRooms = occupiedRooms;
@@ -83,6 +114,8 @@ namespace HotelTycoon.Hotel
             this.extrasRevenue = (double)extrasRevenue;
             this.commission = (double)commission;
             this.maintenanceCosts = (double)maintenanceCosts;
+            this.payrollCosts = (double)payrollCosts;
+            this.utilityCosts = (double)utilityCosts;
         }
 
         public string GetFormattedRevenue()

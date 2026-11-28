@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using HotelTycoon.AI;
 using HotelTycoon.Hotel;
+using HotelTycoon.Staff;
 
 namespace HotelTycoon.Core
 {
@@ -25,6 +26,9 @@ namespace HotelTycoon.Core
         public bool inspected;
         public string lastGuestId = string.Empty;
         public string lastGuestName = string.Empty;
+
+        // Phase 3 additions. Null in v1/v2 saves, which RoomController normalizes to empty.
+        public List<int> upgrades = new List<int>();
     }
 
     /// <summary>One blacklisted guest. Names are matched as well as ids so the same
@@ -45,7 +49,7 @@ namespace HotelTycoon.Core
     [Serializable]
     public sealed class HotelSaveData
     {
-        public int version = 2;
+        public int version = 3;
         public long savedAtUtcTicks;
 
         // Clock
@@ -67,6 +71,10 @@ namespace HotelTycoon.Core
         public double commissionSinceAudit;
         public double maintenanceSinceAudit;
 
+        // Phase 3 audit P&L lines. Defaults keep v1/v2 saves valid.
+        public double payrollSinceAudit;
+        public double utilitiesSinceAudit;
+
         // World state
         public List<RoomSaveState> rooms = new List<RoomSaveState>();
         public List<GuestData> guests = new List<GuestData>();
@@ -78,5 +86,9 @@ namespace HotelTycoon.Core
         public List<BlacklistEntry> blacklist = new List<BlacklistEntry>();
         public double starRating = 3.0;
         public double starRatingBonus;
+
+        // Phase 3 world state
+        public bool floorTwoUnlocked;
+        public List<StaffData> staff = new List<StaffData>();
     }
 }

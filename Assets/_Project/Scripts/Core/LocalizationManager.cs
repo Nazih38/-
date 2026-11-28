@@ -256,7 +256,50 @@ namespace HotelTycoon.Core
             { LocKeys.ChannelWalkIn, "Walk-in" },
             { LocKeys.ChannelOta, "BookNow (OTA)" },
 
-            { LocKeys.MaintenanceGuestReported, "Guest reported a maintenance issue" }
+            { LocKeys.MaintenanceGuestReported, "Guest reported a maintenance issue" },
+
+            // Phase 3 · management
+            { LocKeys.ManageTitle, "Hotel management" },
+            { LocKeys.ManageBalance, "Balance {0}" },
+            { LocKeys.ManageClose, "Close" },
+            { LocKeys.ManageHint, "M to close · upgrades are permanent per room · payroll and utilities post at the 03:00 audit." },
+            { LocKeys.ManageNoRooms, "No rooms available." },
+            { LocKeys.ManageRoomLine, "Room {0} · {1}/night · {2}/{3} upgrades" },
+            { LocKeys.ManageUpgradeBuy, "{0} · {1}" },
+            { LocKeys.ManageUpgradeOwned, "{0} ✓" },
+            { LocKeys.ManageUpgradeNone, "Upgrade" },
+            { LocKeys.ManageUpgradeUnavailable, "That upgrade cannot be installed right now." },
+            { LocKeys.ManagePurchased, "{0} installed in room {1}." },
+            { LocKeys.ManageAlreadyOwned, "That upgrade is already installed in this room." },
+            { LocKeys.ManageNoCash, "Not enough cash for that purchase." },
+            { LocKeys.ManageRosterFull, "No free slot for {0}: the team is full." },
+            { LocKeys.ManageStaffLine, "{0} · {1}/day" },
+            { LocKeys.ManageStaffHired, "{0} ✓ hired" },
+            { LocKeys.ManagePayrollLine, "Team {0}/{1} · payroll {2}/day" },
+            { LocKeys.ManageFloorButton, "Unlock floor 2 · {0}" },
+            { LocKeys.ManageFloorRequirements, "Floor 2 needs {0}★ · the hotel is at {1}★" },
+            { LocKeys.ManageFloorUnlocked, "Floor 2 is open · {0} sellable rooms" },
+            { LocKeys.ManageFloorUnlockedShort, "Floor 2 unlocked ✓" },
+            { LocKeys.ManageFloorNotEnoughStars, "Floor 2 needs a {0}★ rating." },
+
+            { LocKeys.UpgradeSmartTv, "Smart TV" },
+            { LocKeys.UpgradePremiumBed, "Premium bed" },
+            { LocKeys.UpgradeLuxuryAc, "Luxury AC" },
+            { LocKeys.UpgradeDecorPackage, "Decor package" },
+
+            { LocKeys.StaffNone, "Staff" },
+            { LocKeys.StaffHousekeeper, "Housekeeper" },
+            { LocKeys.StaffReceptionist, "Receptionist" },
+            { LocKeys.StaffMaintenanceTech, "Maintenance tech" },
+
+            { LocKeys.NoticeStaffHired, "{0} hired." },
+            { LocKeys.NoticeStaffFired, "{0} dismissed." },
+            { LocKeys.NoticePayroll, "Payroll paid: {0}" },
+            { LocKeys.NoticeRoomUpgraded, "{0} installed in room {1}." },
+            { LocKeys.NoticeFloorTwo, "Floor 2 is open: 4 more rooms are now sellable." },
+
+            { LocKeys.NightAuditPayroll, "Payroll: -{0}" },
+            { LocKeys.NightAuditUtilities, "Utilities: -{0}" }
         };
 
         private static readonly Dictionary<string, string> ArabicDefaults = new Dictionary<string, string>
@@ -375,7 +418,50 @@ namespace HotelTycoon.Core
             { LocKeys.ChannelWalkIn, "حضور مباشر" },
             { LocKeys.ChannelOta, "BookNow (منصة حجز)" },
 
-            { LocKeys.MaintenanceGuestReported, "أبلغ الضيف عن مشكلة صيانة" }
+            { LocKeys.MaintenanceGuestReported, "أبلغ الضيف عن مشكلة صيانة" },
+
+            // المرحلة 3 · الإدارة
+            { LocKeys.ManageTitle, "إدارة الفندق" },
+            { LocKeys.ManageBalance, "الرصيد {0}" },
+            { LocKeys.ManageClose, "إغلاق" },
+            { LocKeys.ManageHint, "M للإغلاق · التحسينات دائمة لكل غرفة · الرواتب والمرافق تُحتسب في تدقيق 03:00." },
+            { LocKeys.ManageNoRooms, "لا توجد غرف متاحة." },
+            { LocKeys.ManageRoomLine, "الغرفة {0} · {1} لليلة · التحسينات {2}/{3}" },
+            { LocKeys.ManageUpgradeBuy, "{0} · {1}" },
+            { LocKeys.ManageUpgradeOwned, "{0} ✓" },
+            { LocKeys.ManageUpgradeNone, "تحسين" },
+            { LocKeys.ManageUpgradeUnavailable, "لا يمكن تركيب هذا التحسين الآن." },
+            { LocKeys.ManagePurchased, "تم تركيب {0} في الغرفة {1}." },
+            { LocKeys.ManageAlreadyOwned, "هذا التحسين مُركّب بالفعل في هذه الغرفة." },
+            { LocKeys.ManageNoCash, "النقد غير كافٍ لهذه العملية." },
+            { LocKeys.ManageRosterFull, "لا يوجد مكان شاغر لـ {0}: الفريق مكتمل." },
+            { LocKeys.ManageStaffLine, "{0} · {1} يوميًا" },
+            { LocKeys.ManageStaffHired, "{0} ✓ مُعيَّن" },
+            { LocKeys.ManagePayrollLine, "الفريق {0}/{1} · الرواتب {2} يوميًا" },
+            { LocKeys.ManageFloorButton, "فتح الطابق الثاني · {0}" },
+            { LocKeys.ManageFloorRequirements, "الطابق الثاني يتطلب {0}★ · تقييم الفندق {1}★" },
+            { LocKeys.ManageFloorUnlocked, "الطابق الثاني مفتوح · {0} غرفة قابلة للبيع" },
+            { LocKeys.ManageFloorUnlockedShort, "الطابق الثاني مفتوح ✓" },
+            { LocKeys.ManageFloorNotEnoughStars, "الطابق الثاني يتطلب تقييم {0}★." },
+
+            { LocKeys.UpgradeSmartTv, "تلفاز ذكي" },
+            { LocKeys.UpgradePremiumBed, "سرير فاخر" },
+            { LocKeys.UpgradeLuxuryAc, "تكييف فاخر" },
+            { LocKeys.UpgradeDecorPackage, "حزمة ديكور" },
+
+            { LocKeys.StaffNone, "الموظفون" },
+            { LocKeys.StaffHousekeeper, "عاملة تنظيف" },
+            { LocKeys.StaffReceptionist, "موظف استقبال" },
+            { LocKeys.StaffMaintenanceTech, "فني صيانة" },
+
+            { LocKeys.NoticeStaffHired, "تم تعيين {0}." },
+            { LocKeys.NoticeStaffFired, "تم إنهاء خدمة {0}." },
+            { LocKeys.NoticePayroll, "تم دفع الرواتب: {0}" },
+            { LocKeys.NoticeRoomUpgraded, "تم تركيب {0} في الغرفة {1}." },
+            { LocKeys.NoticeFloorTwo, "الطابق الثاني مفتوح: 4 غرف إضافية قابلة للبيع." },
+
+            { LocKeys.NightAuditPayroll, "الرواتب: -{0}" },
+            { LocKeys.NightAuditUtilities, "المرافق: -{0}" }
         };
     }
 }

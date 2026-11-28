@@ -1009,7 +1009,7 @@ namespace UnityEngine
     {
         None = 0, Backspace = 8, Tab = 9, Return = 13, Escape = 27, Space = 32,
         Alpha0 = 48, Alpha1 = 49, Alpha2 = 50, Alpha3 = 51,
-        A = 97, D = 100, E = 101, F = 102, Q = 113, R = 114, S = 115, T = 116, W = 119,
+        A = 97, D = 100, E = 101, F = 102, M = 109, Q = 113, R = 114, S = 115, T = 116, W = 119,
         LeftShift = 304, RightShift = 303, LeftControl = 306, LeftAlt = 308,
         Mouse0 = 323, Mouse1 = 324
     }

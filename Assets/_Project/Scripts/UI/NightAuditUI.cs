@@ -28,6 +28,8 @@ namespace HotelTycoon.UI
         [SerializeField] private TMP_Text _extrasText;
         [SerializeField] private TMP_Text _commissionText;
         [SerializeField] private TMP_Text _maintenanceText;
+        [SerializeField] private TMP_Text _payrollText;
+        [SerializeField] private TMP_Text _utilitiesText;
         [SerializeField] private TMP_Text _netProfitText;
         [SerializeField] private TMP_Text _hintText;
 
@@ -123,6 +125,18 @@ namespace HotelTycoon.UI
             {
                 _maintenanceText.text = _localization.Get(LocKeys.NightAuditMaintenance,
                     CurrencyFormatter.Format(report.MaintenanceCosts));
+            }
+
+            if (_payrollText != null)
+            {
+                _payrollText.text = _localization.Get(LocKeys.NightAuditPayroll,
+                    CurrencyFormatter.Format(report.PayrollCosts));
+            }
+
+            if (_utilitiesText != null)
+            {
+                _utilitiesText.text = _localization.Get(LocKeys.NightAuditUtilities,
+                    CurrencyFormatter.Format(report.UtilityCosts));
             }
 
             if (_netProfitText != null)

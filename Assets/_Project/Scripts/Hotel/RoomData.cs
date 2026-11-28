@@ -30,6 +30,9 @@ namespace HotelTycoon.Hotel
         [Tooltip("Disabled rooms are ignored by the front desk.")]
         public bool isEnabled = true;
 
+        [Tooltip("Part of the locked floor 2 expansion: sellable only after it is unlocked.")]
+        public bool isExpansionWing;
+
         /// <summary>Decimal view used by the economy so no float math touches money.</summary>
         public decimal NightlyRate => (decimal)nightlyRate;
 

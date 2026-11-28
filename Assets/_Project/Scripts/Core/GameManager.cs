@@ -3,6 +3,7 @@ using HotelTycoon.AI;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
 using HotelTycoon.Interaction;
+using HotelTycoon.Staff;
 using HotelTycoon.UI;
 using UnityEngine;
 
@@ -33,12 +34,15 @@ namespace HotelTycoon.Core
         [SerializeField] private HotelManager _hotel;
         [SerializeField] private HousekeepingManager _housekeeping;
         [SerializeField] private GuestSpawner _spawner;
+        [SerializeField] private StaffManager _staff;
+        [SerializeField] private UpgradeManager _upgrades;
 
         [Header("Player & UI")]
         [SerializeField] private PlayerInteraction _playerInteraction;
         [SerializeField] private HUDManager _hud;
         [SerializeField] private FrontDeskUI _frontDeskUI;
         [SerializeField] private NightAuditUI _nightAuditUI;
+        [SerializeField] private ManagementUI _managementUI;
 
         [Header("Flow")]
         [SerializeField] private bool _loadSaveOnStart = true;
@@ -104,6 +108,16 @@ namespace HotelTycoon.Core
                 _housekeeping.Initialize(_hotel, _economy);
             }
 
+            if (_staff != null)
+            {
+                _staff.Initialize(_hotel, _economy, _housekeeping);
+            }
+
+            if (_upgrades != null)
+            {
+                _upgrades.Initialize(_hotel, _economy);
+            }
+
             if (_spawner != null)
             {
                 _spawner.Initialize(_hotel, _time);
@@ -127,6 +141,13 @@ namespace HotelTycoon.Core
             if (_nightAuditUI != null)
             {
                 _nightAuditUI.Initialize(_hotel, _time, _localization);
+            }
+
+            if (_managementUI != null)
+            {
+                _managementUI.Initialize(_hotel, _upgrades, _staff, _economy, _localization, _playerInteraction != null
+                    ? _playerInteraction.GetComponent<FirstPersonController>()
+                    : null);
             }
         }
 
@@ -182,6 +203,22 @@ namespace HotelTycoon.Core
             {
                 _spawner.GuestArrived += _hotel.RegisterArrivingGuest;
                 _spawner.GuestDeparted += _hotel.UnregisterGuest;
+            }
+
+            if (_staff != null)
+            {
+                _staff.StaffHired += HandleStaffHired;
+                _staff.StaffFired += HandleStaffFired;
+            }
+
+            if (_upgrades != null)
+            {
+                _upgrades.RoomUpgraded += HandleRoomUpgraded;
+            }
+
+            if (_hotel != null)
+            {
+                _hotel.FloorTwoUnlocked += HandleFloorTwoUnlocked;
             }
 
             if (_housekeeping != null)
@@ -252,6 +289,22 @@ namespace HotelTycoon.Core
                 _spawner.GuestDeparted -= _hotel.UnregisterGuest;
             }
 
+            if (_staff != null)
+            {
+                _staff.StaffHired -= HandleStaffHired;
+                _staff.StaffFired -= HandleStaffFired;
+            }
+
+            if (_upgrades != null)
+            {
+                _upgrades.RoomUpgraded -= HandleRoomUpgraded;
+            }
+
+            if (_hotel != null)
+            {
+                _hotel.FloorTwoUnlocked -= HandleFloorTwoUnlocked;
+            }
+
             if (_housekeeping != null)
             {
                 _housekeeping.CleaningQueued -= HandleCleaningQueued;
@@ -306,6 +359,16 @@ namespace HotelTycoon.Core
                 _hotel.WriteTo(data);
             }
 
+            if (_staff != null)
+            {
+                _staff.WriteTo(data);
+            }
+
+            if (_upgrades != null)
+            {
+                _upgrades.WriteTo(data);
+            }
+
             _saveLoad.Save(data);
             Notify(LocKeys.NoticeSaved);
         }
@@ -346,6 +409,18 @@ namespace HotelTycoon.Core
                 if (_hotel != null)
                 {
                     _hotel.ReadFrom(data);
+                }
+
+                // The roster re-applies its effects on load, so a saved receptionist keeps
+                // her patience bonus and a saved technician keeps the repair discount.
+                if (_staff != null)
+                {
+                    _staff.ReadFrom(data);
+                }
+
+                if (_upgrades != null)
+                {
+                    _upgrades.ReadFrom(data);
                 }
 
                 if (_spawner != null)
@@ -390,7 +465,27 @@ namespace HotelTycoon.Core
                 return;
             }
 
+            // Operating costs are booked before the report is built so the night audit
+            // shows a complete P&L: utilities (base + per occupied room) then payroll.
+            decimal utilities = _hotel.PendingUtilities;
+            decimal utilitiesCharged = 0m;
+            if (utilities > 0m && _economy != null)
+            {
+                utilitiesCharged = _economy.ChargeUpTo(utilities, TransactionCategory.Utilities,
+                    "Daily utilities");
+            }
+
+            _hotel.RecordUtilities(utilitiesCharged);
+
+            decimal payroll = _staff != null ? _staff.ProcessDailyPayroll() : 0m;
+            _hotel.RecordPayroll(payroll);
+
             _hotel.RunNightAudit(day);
+
+            if (payroll > 0m)
+            {
+                Notify(LocKeys.NoticePayroll, CurrencyFormatter.Format(payroll));
+            }
 
             // Pause only when the report can actually be dismissed.
             if (_nightAuditUI != null && _time != null)
@@ -419,6 +514,12 @@ namespace HotelTycoon.Core
             }
 
             _hotel.ProcessHourlyExtraCharges(hour);
+
+            // A receptionist works the queue on her own, once per in-game hour.
+            if (_staff != null)
+            {
+                _staff.ProcessFrontDeskQueue();
+            }
         }
 
         /// <summary>
@@ -520,6 +621,36 @@ namespace HotelTycoon.Core
             {
                 Notify(LocKeys.NoticeInspected, room.RoomNumber);
             }
+        }
+
+        private void HandleStaffHired(StaffData employee)
+        {
+            if (employee != null)
+            {
+                Notify(LocKeys.NoticeStaffHired, Label(employee.LocKey));
+            }
+        }
+
+        private void HandleStaffFired(StaffData employee)
+        {
+            if (employee != null)
+            {
+                Notify(LocKeys.NoticeStaffFired, Label(employee.LocKey));
+            }
+        }
+
+        private void HandleRoomUpgraded(RoomController room, RoomUpgradeType type)
+        {
+            if (room != null)
+            {
+                Notify(LocKeys.NoticeRoomUpgraded,
+                    Label(RoomUpgradeCatalog.LocKeyOf(type)), room.RoomNumber);
+            }
+        }
+
+        private void HandleFloorTwoUnlocked()
+        {
+            Notify(LocKeys.NoticeFloorTwo);
         }
 
         /// <summary>Resolves a localization key for use as an argument inside a toast.</summary>
