@@ -63,6 +63,11 @@ namespace HotelTycoon.AI
         private bool _spawning;
         private int _activeGuestCount;
 
+        // Phase 4: demand modifiers. The event manager owns the wave boost, the pricing
+        // manager owns the discount/premium effect, and the spawner simply multiplies them.
+        private float _eventArrivalMultiplier = 1f;
+        private float _priceArrivalMultiplier = 1f;
+
         public event Action<GuestAI> GuestArrived;
         public event Action<GuestData> GuestDeparted;
 
@@ -70,6 +75,24 @@ namespace HotelTycoon.AI
         {
             _hotel = hotel;
             _time = time;
+            _eventArrivalMultiplier = 1f;
+            _priceArrivalMultiplier = 1f;
+        }
+
+        /// <summary>Combined demand multiplier for the current day (1 = normal).</summary>
+        public float ArrivalRateMultiplier =>
+            Mathf.Max(0.1f, _eventArrivalMultiplier * _priceArrivalMultiplier);
+
+        /// <summary>Set by EventManager for a tourist wave, reset to 1 at the next day.</summary>
+        public void SetEventArrivalMultiplier(float multiplier)
+        {
+            _eventArrivalMultiplier = Mathf.Clamp(multiplier, 0.1f, 5f);
+        }
+
+        /// <summary>Set by PricingManager: discounts fill rooms faster, premium slows them.</summary>
+        public void SetPriceArrivalMultiplier(float multiplier)
+        {
+            _priceArrivalMultiplier = Mathf.Clamp(multiplier, 0.1f, 5f);
         }
 
         public void BeginSpawning()
@@ -123,7 +146,7 @@ namespace HotelTycoon.AI
                 float stars = _hotel != null ? Mathf.Clamp(_hotel.StarRating, 1f, 5f) : 3f;
                 float t = (stars - 1f) / 4f;
                 float multiplier = Mathf.Lerp(_intervalAtOneStar, _intervalAtFiveStars, t);
-                return Mathf.Max(1f, _secondsBetweenGuests * multiplier);
+                return Mathf.Max(1f, _secondsBetweenGuests * multiplier / ArrivalRateMultiplier);
             }
         }
 
@@ -152,6 +175,41 @@ namespace HotelTycoon.AI
 
             GuestData guest = BuildRandomGuest();
             return SpawnAt(guest, SpawnPosition);
+        }
+
+        /// <summary>
+        /// Spawns the quality inspector for the random event: a VIP whose verdict depends
+        /// on the room it receives. Returns the guest data so the event can track it.
+        /// </summary>
+        public GuestData SpawnInspector()
+        {
+            if (_guestPrefab == null)
+            {
+                return null;
+            }
+
+            int arrivalDay = _time != null ? _time.Day : 1;
+
+            GuestData guest = new GuestData
+            {
+                guestId = Guid.NewGuid().ToString("N"),
+                fullName = "Inspector Vale",
+                partySize = 1,
+                nights = 1,
+                budget = 5000f,
+                satisfaction = 85f,
+                state = GuestState.Waiting,
+                roomId = string.Empty,
+                arrivalDay = arrivalDay,
+                departureDay = arrivalDay + 1,
+                isVip = true,
+                isInspector = true,
+                preference = GuestPreference.None,
+                channel = BookingChannel.WalkIn
+            };
+
+            SpawnAt(guest, SpawnPosition);
+            return guest;
         }
 
         /// <summary>

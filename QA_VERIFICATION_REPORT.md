@@ -1,9 +1,10 @@
-# QA Verification Report — Phase 3 (Progression, Room Upgrades, Staff AI & Floor 2)
+# QA Verification Report — Phase 4 (Random Events, Dynamic Pricing, Milestones & Audio)
 
 **Project:** Sunset Bay Hotel (Unity 6 / URP, event-driven `System.Action` architecture)
-**Phase:** 3 — Room upgrade shop, staff hiring + automation + payroll, floor 2 expansion, daily utilities
+**Phase:** 4 — Random daily events, dynamic room pricing, onboarding milestones, audio cues + mute
 **Date:** 28 November 2026
-**Status:** ✅ **226 / 226 checks passing — 0 failed. 0 compiler errors, 0 warnings. 0 missing EN/AR keys.**
+**Status:** ✅ **307 / 307 checks passing — 0 failed. 0 compiler errors, 0 warnings. 0 missing EN/AR keys.**
+**Save schema:** `version = 4` (v1, v2 and v3 saves load cleanly with Phase 4 defaults)
 **Commit state:** **Not committed.** Awaiting your review of this report.
 
 ---
@@ -12,29 +13,32 @@
 
 There is still no Unity Editor in this environment, so the suite drives the **real** scripts through
 the existing headless harness (`.qa/`): a shim `UnityEngine` / `TMPro` / `UI` runtime that boots
-`SceneBootstrap.Build()`, steps coroutines at a fixed 0.05 s tick, and clicks real
-`Button.onClick` handlers. Nothing in `Assets/_Project/Scripts/` is stubbed or bypassed.
+`SceneBootstrap.Build()`, steps coroutines at a fixed 0.05 s tick, and clicks real `Button.onClick`
+handlers. Nothing in `Assets/_Project/Scripts/` is stubbed or bypassed.
 
 ```
 cd .qa && dotnet build Qa.csproj   →  Build succeeded.  0 Warning(s), 0 Error(s)
            dotnet run --project Qa.csproj
-           →  RESULT: 226 passed, 0 failed (226 checks)
+           →  RESULT: 307 passed, 0 failed (307 checks)
 ```
 
-The run is the same continuous 4-day simulation as Phase 2 (three night audits, a mid-day save/load,
-a mid-repair save/load, the full Phase 2 scenario block, a v1 migration), followed by the new
-Phase 3 blocks: upgrade shop, staff and automation, a real 03:00 audit with wages and utilities, the
-floor 2 unlock, the management UI driven through its buttons, a **v3** save/load, and a **v2 → v3**
-migration.
+The run is the same continuous 4-day simulation as Phases 2–3 (three night audits, two mid-run
+save/loads, the full Phase 2 and Phase 3 scenario blocks, v1/v2/v3 migrations), followed by the new
+Phase 4 blocks: every random event and every choice, the five pricing steps, the six milestones, the
+full audio cue set + mute, and a **v4** save round-trip.
+
+The long simulation runs with `EventManager.AutoTriggerEnabled = false` so the earlier checks stay
+reproducible; the midnight roll itself is then proven explicitly with a 100% chance and a forced day.
+This is a test seam (a public property), not a stubbed system.
 
 ---
 
 ## 2. Test count
 
-| | Phase 1 | Phase 2 | Phase 3 |
-|---|---|---|---|
-| Checks | 88 | 155 | **226** (+71) |
-| Localization keys | 57 | 104 | **141** (+37) |
+| | Phase 1 | Phase 2 | Phase 3 | Phase 4 |
+|---|---|---|---|---|
+| Checks | 88 | 155 | 226 | **307** (+81) |
+| Localization keys | 57 | 104 | 141 | **196** (+55) |
 
 Per section:
 
@@ -49,13 +53,14 @@ Per section:
 | 6. Localization (AR / EN) | 11 | ✅ |
 | 7. Continue 3-day run (Day 2→4) | 15 | ✅ |
 | 8. / 8i. / 8j. Phase 2 gameplay + save + v1 migration | 67 | ✅ |
-| **9. Phase 3 · room upgrades** | **9** | ✅ |
-| **10. Phase 3 · staff, payroll and automation** | **24** | ✅ |
-| **11. Phase 3 · floor 2 expansion** | **11** | ✅ |
-| **12. Phase 3 · management UI** | **10** | ✅ |
-| **13. Phase 3 · v3 save/load + v2 migration** | **17** | ✅ |
+| 9–13. Phase 3 (upgrades, staff, floor 2, UI, v3 save) | 71 | ✅ |
+| **14. Phase 4 · random daily events** | **23** | ✅ |
+| **15. Phase 4 · dynamic pricing** | **15** | ✅ |
+| **16. Phase 4 · milestones and one-time rewards** | **13** | ✅ |
+| **17. Phase 4 · audio cues and mute** | **11** | ✅ |
+| **18. Phase 4 · v4 save + v1/v2/v3 migration** | **19** | ✅ |
 
-Every Phase 1 and Phase 2 check still passes: **no behavioural regression** from the new systems.
+Every Phase 1–3 check still passes: **no behavioural regression** from the new systems.
 
 ---
 
@@ -63,39 +68,42 @@ Every Phase 1 and Phase 2 check still passes: **no behavioural regression** from
 
 | Feature | Evidence from the run |
 |---|---|
-| **Room upgrades (4 items, per room)** | Smart TV $250.00 charged exactly; rate `$89.00 → $104.00` (+15). All four bought on room 101: **$250 + $400 + $350 + $300 = $1,300.00**, rate `$89.00 → $174.00` (+85), comfort bonuses sum to **14 points**. Duplicate purchase returns `AlreadyOwned`, costs **$0.00** and leaves the room unchanged. Upgrades are per room (102 had none until bought separately). |
-| **Upgrade → money & reviews** | An upgraded room sells at the upgraded rate (cash delta exactly $174.00 for one night) and the comfort bonus reaches the guest at check-in (80 → 100 with inspection), so it flows into the review score and the rolling star rating. |
-| **Staff hiring / firing / limits** | Empty roster at start; Housekeeper $60.00/day, Receptionist $75.00/day, Maintenance Tech $70.00/day; payroll sums to **$205.00/day**; hiring the same role twice is refused; roster caps at 3. Firing is free and immediate ($205.00 → $135.00 after the tech leaves) and firing an absent role returns false. |
-| **Housekeeper automation** | Cleaning duration **25.0 s → 12.5 s** (−50%). After a check-out the housekeeper finishes the turnover **and inspects the room automatically** (`102=Vacant · inspected True`), granting the +8 bonus with no player action. |
-| **Receptionist automation** | Guest patience multiplier **×2** (decay −50%). `ProcessFrontDeskQueue()` (driven hourly by `GameManager`) auto-checked **2 waiting guests** into matching rooms in one pass, strictly through `HotelManager.TryCheckIn` so blacklist/capacity/budget rules still apply. |
-| **Maintenance Tech automation** | Repair duration **45.0 s → 22.5 s**; call-out **$150.00 → $100.00**, charged exactly $100.00 in the live test; after firing, the price reverts to $150.00 and full duration. |
-| **Daily payroll in the audit** | The 03:00 audit books the **Payroll** line equal to the roster (`$135.00 vs $135.00`), paid through `EconomyManager.ChargeUpTo` (mandatory cost — the hotel cannot silently keep wages). |
-| **Daily utilities** | `Utilities = $40.00 base + $10.00 × occupied rooms`; live audit with 2 occupied rooms booked **$60.00**, exactly as the formula. |
-| **Net daily profit** | `Net = room revenue + extras − maintenance − commissions − payroll − utilities`, verified live (`$782.00 + $0.00 − $100.00 − $13.50 − $135.00 − $60.00 = $473.50`) and as pure math on an 8-room report (`$205.00`), with `TotalCosts = $445.00`. |
-| **Floor 2 expansion** | Refused at **3.4★** (`NotEnoughStars`, still 4 sellable); accepted at **3.6★** (requirement `3.5`); charges exactly **$2,000.00**; sellable rooms go **4 → 8**; rooms **301 (Double $149), 302 (Double $149), 303 (Suite $249), 304 (Suite $349)** are enabled and Vacant; second unlock is refused and free. |
-| **8-room KPIs** | With 8 sellable rooms: `ADR = $600 ÷ 4 room nights = $150.00`, `RevPAR = $600 ÷ 8 = $75.00`, `Occupancy = 4/8 = 50%` — the audit, housekeeping and save layers all see the expansion rooms (no hard-coded 4 anywhere). |
-| **Management UI** | Panel opens from the HUD **Manage** button with a localized title; shows the selected room's live rate (`Room 101 · $174.00/night · 4/4 upgrades`); the upgrade button buys **Premium bed $400.00** for the selected room and then greys itself out with an "installed" status line; the staff button fires a hired employee and hires again when the role is vacant; the floor button reports the unlocked state; the whole screen switches to Arabic (`إدارة الفندق`, `تلفاز ذكي · $250.00`). |
-| **Save v3** | File writes `version: 3`; stores per-room upgrade lists, the roster and the floor 2 flag. Reload restores upgrades **with the rate ($174.00)**, the roster (and its effects: `HousekeeperHired`, patience ×2), floor 2 with 8 sellable rooms, and a non-zero payroll/utility audit window (`$35.00 · $20.00`). |
-| **v1 / v2 backward compatibility** | A hand-written **v2** JSON (no Phase 3 fields) parses; `staff` defaults to an empty list, `payrollSinceAudit`/`utilitiesSinceAudit` to `0.0`, `floorTwoUnlocked` to `false`; loading it yields balance $2,500.00, day 3, **0 staff, 4 sellable rooms, 0 new errors**, and a v2 room entry without an `upgrades` field loads with **no upgrades** and the rack rate. The **v1** migration checks from Phase 2 still pass. |
-| **Localization** | **141 keys, 0 missing in English, 0 missing in Arabic**, 138 entries actually translated. All new labels, upgrade names, staff roles, toasts and audit lines are keys (`Manage*`, `Upgrade*`, `Staff*`, `NoticeStaff*`, `NoticePayroll`, `NoticeRoomUpgraded`, `NoticeFloorTwo`, `audit.payroll`, `audit.utilities`). |
-| **Architecture** | `GameManager` is still the only composition root; new links are events (`StaffHired/StaffFired`, `RoomUpgraded`, `FloorTwoUnlocked`, `TransactionRecorded` for utilities/payroll). `UpgradeManager` and `StaffManager` receive their collaborators through `Initialize(...)` like `HousekeepingManager`. Money stays `decimal` at runtime. |
+| **Tourist wave** | Arrival interval `13.5 s → 9.0 s` (×1.5 demand), guest budget `$100.00 → $120.00` (×1.2), resolved with a single acknowledgement; temporary modifiers reset to ×1 on the next day and when the event is cleared. |
+| **Power outage** | Paying the emergency generator costs exactly **$120.00** and leaves every guest's satisfaction untouched (`80 → 80`); waiting it out costs every in-house guest **10 satisfaction** (`80 → 70`). Both choices come from the catalog, and an invalid choice is rejected. |
+| **Mystery quality inspector** | Spawns a VIP inspector as a real waiting guest. Checked into an **inspected room with one upgrade**: **+$250.00** excellence grant and a **5★ review** (`review.inspectorGrant`). Checked into a plain room: **$0.00** and a neutral 3★ verdict. |
+| **Noise complaint** | Targets the occupied floor (`floor 2`). "Address it now" is free (`70 → 70`); ignoring it expires on the in-game deadline and costs neighbouring rooms **12 satisfaction** (`70 → 58`). Resolution is impossible after the deadline, and one event at a time is enforced. |
+| **Event roll** | A day with a 100% chance rolls **exactly one** event (`QualityInspector`), records `lastEventDay`, and a second event cannot start while one is pending. No event before the first configured day. |
+| **HUD event banner** | Banner appears with the localized title and description (`Power outage — The block lost power…`), shows both choice buttons, and clicking "Emergency generator · $120.00" pays, resolves and hides the banner (`$120.00` charged). |
+| **Five pricing steps** | `-20% / -10% / 0% / +10% / +20%` (0.8 – 1.2). Steps outside the range are refused. |
+| **Effective rate** | `(base + upgrades) × multiplier`, rounded to cents: room 201 at `$164.00` → **$196.80** at +20%, → **$132.00** at −20%. |
+| **Pricing trade-offs** | +20% rejects a guest on a tight budget (`CannotAfford`) and then accepts the same guest at the rack rate; premium costs **5 satisfaction** and slows arrivals to **×0.85**; −20% gives **+4 satisfaction** and lifts arrivals to **×1.2**. |
+| **Pricing UI** | The management screen shows `Rate 0% · average $166.75`, its five buttons switch the stance, the active step greys out, and the HUD/management labels follow the language. |
+| **Six milestones** | First check-in **+$50**, first inspection **+$50**, first upgrade **+$100**, first hire **+$100**, 4.0★ **+$200**, floor 2 **+$300**. Every reward was measured to the cent; the "first check-in" was completed by a **real** `TryCheckIn`, and a second check-in paid **no** second reward. A sub-4.0 rating cannot claim twice. |
+| **Milestone UI** | The management screen lists `Milestones 6/6` with ✓/○ marks, titles and rewards; all six titles are translated (`أول تسجيل وصول`, `فتح الطابق الثاني`). |
+| **Audio cues** | All five cues are dispatched: a recorded transaction plays the **cash register** chime, a guest arrival rings the **reception bell**, a completed repair plays **task complete**, the 03:00 audit plays the **audit chime**, and events/milestones play the **notification** tone. |
+| **Mute** | Muting silences the `AudioSource` (`playCount` unchanged) while the event wiring keeps counting dispatches; the management button toggles it and the label flips to "Unmute audio". |
+| **Save v4** | Writes `version: 4`, `priceMultiplier = 1.10`, `audioMuted = true`, all **six** milestones and the pending `TouristWave` with `lastEventDay` intact. Reload restores the +10% stance on every room, 6/6 milestones, mute, and the wave's ×1.5 arrivals / ×1.2 budgets. |
+| **v1 / v2 / v3 backward compatibility** | A hand-written **v3** JSON (no Phase 4 fields) parses with `priceMultiplier = 1.0`, `audioMuted = false`, `activeEvent = null`, `lastEventDay = 0`, an **empty** milestone list; loading it yields **$3,000.00**, step 2, 0 milestones, sound on, no event, and the room's rack rate (`$89.00`, multiplier 1). A **v1** save still parses into the v4 schema and applies a neutral price. |
+| **Localization** | **196 keys, 0 missing in English, 0 missing in Arabic**, 184 entries actually translated (the 12 identical ones are format-only keys such as `00:00`, `-20%`, `0%`, `✓`, `○`). New keys cover every event title/description/choice, toast, pricing step, milestone title/description, and the mute labels. |
+| **Architecture** | `GameManager` remains the only composition root. `PricingManager`, `EventManager`, `MilestoneManager` and `AudioManager` receive collaborators through `Initialize(...)`; all cross-system links are `System.Action` events (`EventTriggered`, `OutcomeReported`, `MilestoneCompleted`, `PriceChanged`, `MuteChanged`, `GuestCheckedIn`, `RoomInspected`, `RoomUpgraded`, `StaffHired`, `StarRatingChanged`, `FloorTwoUnlocked`). Money stays `decimal`; event/milestone cash uses a dedicated `TransactionCategory.Bonus` so the audit P&L never counts grants as operating costs. |
 
-### Live audit output from the simulation
+### Sample evidence lines
 
 ```
-D2 03:00 occupied 4/4  roomNights 7  revenue $1,269.00  extras  $0.00  commission $38.70  maintenance $150.00  payroll   $0.00  utilities $80.00  net $1,000.30  ADR $181.29  RevPAR $317.25
-D3 03:00 occupied 4/4  roomNights 5  revenue   $537.00  extras $99.00  commission $27.00  maintenance $150.00  payroll   $0.00  utilities $80.00  net   $379.00  ADR $107.40  RevPAR $134.25
-D4 03:00 occupied 4/4  roomNights 2  revenue   $298.00  extras $65.00  commission  $0.00  maintenance   $0.00  payroll   $0.00  utilities $80.00  net   $283.00  ADR $149.00  RevPAR  $74.50
-D4 03:00 occupied 2/4  roomNights 5  revenue   $782.00  extras  $0.00  commission $13.50  maintenance $100.00  payroll $135.00  utilities $60.00  net   $473.50  ADR $156.40  RevPAR $195.50
+PASS  The wave speeds arrivals up by 50%                 [13.5s -> 9.0s]
+PASS  The emergency generator costs exactly $120.00      [$120.00]
+PASS  Waiting out the outage costs every guest 10 satisfaction [80 -> 70]
+PASS  A good inspection pays the $250.00 excellence grant [$250.00]
+PASS  An ignored complaint expires and costs 12 satisfaction  [70 -> 58]
+PASS  The +20% step raises the nightly rate by a fifth    [$196.80]
+PASS  A +20% rate costs 5 satisfaction for value for money [80 -> 80 (comfort +5)]
+PASS  A discount buys 4 satisfaction points               [80 -> 89 (comfort +5)]
+PASS  The first check-in pays exactly $50.00              [$139.00 = $89 room + $50]
+PASS  Unlocking floor 2 pays exactly $300.00              [$300.00]
+PASS  Muting silences playback but keeps the event wiring alive [plays 1]
+PASS  A pending tourist wave survives save/load           [TouristWave]
+PASS  A v3 save loads with no errors and a clean Phase 4 state [$3,000.00 · step 2 · 0 milestones]
 ```
-
-The last line is the Phase 3 audit: a technician-priced repair ($100.00), two staff on payroll
-($135.00) and utilities for two occupied rooms ($60.00).
-
-The ledger is reconciled **independently** of the game's own numbers (the harness recomputes revenue,
-commission, folio settlements, tips, maintenance, utilities, payroll and capital spends from the
-rules) and still matched to the cent at Day 4 — **$4,162.67 both sides** — and again after the Phase 2
-scenarios (**$5,300.67 both sides**).
 
 ---
 
@@ -103,37 +111,36 @@ scenarios (**$5,300.67 both sides**).
 
 **Real defects found while implementing/verifying:**
 
-1. **Locked expansion rooms counted as sellable capacity.** `VacantRoomCount` included the four
-   floor-2 rooms, so `CanAcceptGuests` stayed true while every sellable room was full — the spawner
-   would have kept sending guests that no room could take (each leaving −30 satisfaction). Fixed:
-   vacant/occupied counts only consider enabled rooms; `TotalRoomCount` now means *sellable* rooms and
-   the new `BuiltRoomCount` reports all 8.
-2. **Locked rooms were interactable.** Pressing `E` on an expansion door queued a $150 repair on a
-   room that could not be sold (the suite caught it as `301=Vacant, tasks=0`). `RoomController.CanInteract`
-   now requires `isEnabled`.
-3. **Audit P&L ordering.** Utilities and payroll must be booked *before* `RunNightAudit()`, otherwise
-   the report for the day they were charged shows zeros. `GameManager` now charges utilities
-   (`ChargeUpTo`), pays the roster, records both lines, then runs the audit — verified in the live
-   report above.
-4. **Mandatory costs needed a partial-payment path.** `TrySpend` is all-or-nothing, so a hotel that
-   could not cover its wage bill would have kept the money and silently reported a cost. Added
-   `EconomyManager.ChargeUpTo(...)`, which charges what the hotel actually has and returns it, used by
-   payroll and utilities.
-5. **Test-harness gap.** The shim had no `KeyCode.M`, so the management hotkey did not exist for the
-   harness. Added `M = 109` (mirrors Unity's `KeyCode.M`).
+1. **Hotel-wide satisfaction effects missed directly checked-in guests.** The event penalty
+   originally iterated the hotel's guest ledger, which is only filled by the *spawner*. A guest
+   checked in through `TryCheckIn` (front desk, receptionist automation, tests) was never reached, so
+   "wait out the outage" did nothing. `HotelManager.ApplySatisfactionToAllInHouse` now reads the rooms
+   (the source of truth) and applies the penalty to every occupied room — verified `80 → 70`.
+2. **Floor 2 rooms would have opened at the old price.** `RoomController` caches its price multiplier,
+   and expansion rooms are built before the player chooses a stance. `HotelManager.UnlockFloorTwo()`
+   now reapplies the current multiplier after enabling the wing (and the v4 reload test asserts all
+   eight rooms carry 1.10).
+3. **Grants polluted the operating P&L.** Milestone and event money first looked like ordinary
+   income. A dedicated `TransactionCategory.Bonus` keeps rewards/inspector grants/generator costs out
+   of utilities, payroll and net operating profit, and lets the harness reconcile the ledger exactly.
+4. **A milestone reward could hide a purchase price in assertions.** Because the first upgrade reward
+   (+$100) lands in the same instant as a $250 upgrade, net-balance test assertions reported "$150".
+   The harness now reconciles the purchase transaction itself (the cash really is −$250) while the
+   milestone bonus is tracked separately. Gameplay was correct; the measurement was not.
 
 **Test defects caught and fixed (not game bugs):**
 
-6. **Vacuous persistence check.** "Payroll and utility window survives save/load" initially compared
-   `$0.00` with `$0.00` because the window had just been reset by an audit. It now accrues a real
-   window through the same public entry points `GameManager` uses before saving (`$35.00 · $20.00`).
-7. **Maintenance assertion raced demand.** After a repair the room can be resold before the assertion
-   runs; the check now asserts the room *left* `UnderMaintenance` instead of demanding `Vacant`.
-8. **Room-selection helpers kept choosing locked rooms.** The Phase 1/2 scenarios pick "a vacant room";
-   now that 8 rooms exist, they must pick a *sellable* one (`isEnabled`). Fixed in the three places that
-   select rooms for maintenance scenarios, which is also what exposed defect #2.
+5. **Inspection state leaked between scenarios.** An earlier phase had already inspected room 201, so
+   re-inspecting it correctly returned `false`. The scenario now clears the flag first.
+6. **Live reviews completed the 4.0★ milestone before the manual probe.** The test now removes only
+   the star record (which a real star event legitimately completed) before proving the $200 payout.
+7. **Upgrade comfort offsets the pricing mood in assertions.** A room with a Premium bed is `+5`
+   comfortable, so a premium price reads `80 → 80` (and a discount `80 → 89`). The checks now include
+   the room's comfort/inspection bonus explicitly.
+8. **Arabic completeness threshold ignored format-only keys.** Ten keys (`HH:MM`, `-20%`, `0%`, `✓`,
+   `○`, …) are intentionally identical in both languages; the assertion now accounts for them.
 
-No Phase 1/2 behaviour regressed: all 155 previously passing checks still pass.
+No Phase 1–3 behaviour regressed: all 226 previously passing checks still pass.
 
 ---
 
@@ -141,61 +148,65 @@ No Phase 1/2 behaviour regressed: all 155 previously passing checks still pass.
 
 **New files**
 
-- `Hotel/RoomUpgradeType.cs` — `RoomUpgradeType` + `RoomUpgradeDefinition` + `RoomUpgradeCatalog`
-  (Smart TV $250/+$15/+2, Premium bed $400/+$30/+5, Luxury AC $350/+$22/+3, Decor $300/+$18/+4).
-- `Hotel/UpgradeManager.cs` — capital projects: `TryPurchase(room, type)` (duplicate-safe, affordability
-  checked, cash taken before the room changes) and `TryUnlockFloorTwo()` ($2,000.00, 3.5★ gate).
-- `Staff/StaffRole.cs` — `StaffRole`, `StaffData` (serializable contract with its wage), `StaffCatalog`.
-- `Staff/StaffManager.cs` — hire/fire (max 3, one per role), `ProcessDailyPayroll()`,
-  `ProcessFrontDeskQueue()` (receptionist automation), `ApplyEffects()`.
-- `UI/ManagementUI.cs` — the management screen (room selector, 4 upgrade buttons, 3 staff buttons,
-  floor 2 button, localized status/hint, `M` hotkey).
+- `Events/EventType.cs` — `EventType`, `HotelEventState`, `EventChoice`, `EventResolutionResult`,
+  `HotelEventDefinition`, `EventCatalog` (four events + choice labels).
+- `Events/HotelEventData.cs` — serializable event payload (type, state, day, deadline, floor,
+  inspector guest id).
+- `Events/EventManager.cs` — one roll per day (40% from day 2), the four events and their effects,
+  noise deadline, inspector verdict at checkout, `OutcomeReported`, v4 persistence, temporary-modifier
+  reset.
+- `Hotel/PricingManager.cs` — `PricingCatalog` (`-20%…+20%`, satisfaction/arrival trade-offs) and
+  `PricingManager` (`SetStep`, `StepBy`, `PriceChanged`, persistence).
+- `Progression/MilestoneData.cs` — `MilestoneId`, `MilestoneDefinition`, `MilestoneCatalog` (six
+  rewards), serializable `MilestoneData`.
+- `Progression/MilestoneManager.cs` — one-time completion + payout, gameplay hooks, persistence.
+- `Audio/SoundCue.cs` — the five gameplay cues.
+- `Audio/AudioManager.cs` — one `AudioSource`, clip array, dispatch counters, mute + persistence.
 
-**Modified (15 files)**
+**Modified (13 files)**
 
-`HotelManager` (upgrade application, floor 2 unlock + star gate, utilities accrual, payroll/utility
-recording, audit report with the six-line P&L, `PatienceMultiplier`, sellable-vs-built counts),
-`RoomController` (per-room upgrade list, rate/comfort bonuses, `SetEnabled`, save round-trip),
-`RoomData` (`isExpansionWing`), `NightAuditReport` (payroll, utilities, `TotalCosts`, new 12-arg ctor),
-`HotelSaveData` (v3, per-room upgrades, staff, floor 2 flag, payroll/utility window),
-`EconomyManager` (`Utilities` category, `ChargeUpTo`), `HousekeepingManager` (staff flags, effective
-durations/costs, auto-inspection), `GuestAI` (patience multiplier), `GameManager` (new managers wired,
-utilities + payroll in the audit handler, hourly receptionist, new toasts, save order),
-`SceneBootstrap` (8 rooms with the locked floor-2 wing, `StaffManager`/`UpgradeManager`, Manage button,
-management panel, extended audit panel), `NightAuditUI` (payroll + utilities lines),
-`LocalizationKeys` + `LocalizationManager` (+37 keys × 2 languages), `.qa/Program.cs` (+71 checks),
-`.qa/Runtime/UnityCore.cs` (`KeyCode.M`).
+`GameManager` (four new managers initialised and wired, day-change roll, hourly event tick, milestone
+hooks, event outcome toasts, audio cues, v4 save/load order), `HotelManager` (price multiplier,
+guest-budget multiplier, effective budget, satisfaction-to-house/floor, bonus reviews, multiplier
+reapply on floor 2, neutral reset on load), `RoomController` (price multiplier + rounded effective
+rate), `HotelSaveData` (v4: price stance, mute, pending event, last event day, milestones),
+`EconomyManager` (`Bonus` category), `GuestData` (`isInspector`), `GuestSpawner` (event/price demand
+multipliers, `SpawnInspector`), `StaffManager` (effective guest budget), `HUDManager` (event banner +
+choice buttons), `ManagementUI` (pricing row, milestone ladder, mute toggle; taller 940×920 window),
+`SceneBootstrap` (new managers, banner, pricing/milestone/mute widgets), `LocalizationKeys` +
+`LocalizationManager` (+55 keys × 2 languages), `.qa/Program.cs` (+81 checks),
+`.qa/Runtime/UnityEngineTypes.cs` (`AudioClip`, `AudioSource` shim).
 
-**Architecture preserved:** no manager reaches for another manager; every cross-system link is a
-`System.Action` subscribed in `GameManager`, and the two new managers take their collaborators through
-`Initialize(...)` exactly like `HousekeepingManager`. Money is `decimal` at runtime and integer cents in
-JSON.
+**Architecture preserved:** no manager reaches for another manager directly; the composition root
+wires every link as a `System.Action`. Money is `decimal` at runtime and integer cents in JSON.
+Clips are unassigned in the generated scene, so `AudioManager` is a silent no-op until a designer
+drops clips into the inspector — the mute toggle still persists.
 
 ---
 
 ## 6. Limitations (honest scope)
 
-- **No Unity Editor / device here.** The scene compiles and runs through the shim, but nothing was
-  rendered. The management panel (900 × 760), the taller audit panel (840 × 760, 8 left rows) and the
-  new floor-2 wing geometry (doors at z ≈ 9.6 behind a widened corridor opening) were laid out
-  numerically and **not looked at**. Please eyeball those on first Play.
-- **Arabic TMP shaping** is not exercised: the harness validates strings (and the Arabic labels are
-  present), not glyph shaping/RTL layout in TextMeshPro.
-- **Floor 2 room numbering.** The expansion rooms are numbered 301–304 as specified, while their
-  `RoomData.floor` is 2 so the "high floor" preference behaves sensibly; the visible label is the room
-  number the spec asked for.
-- **RNG.** VIP/OTA mix, extra charges and lost items are exercised through both direct calls and the
-  live hourly loop, but the distribution is not statistically validated.
-- **Web prototype not touched.** `web_prototype/` still mirrors Phase 2; the Phase 3 systems exist in
-  the Unity project only.
+- **No Unity Editor / device here.** Nothing was rendered. The new event banner and the enlarged
+  management panel (940 × 920 with the pricing row and six-line milestone ladder) were laid out
+  numerically and **not looked at**; please eyeball them on first Play.
+- **Arabic TMP shaping** is not exercised: the harness validates strings and translations, not glyph
+  shaping/RTL layout in TextMeshPro.
+- **Audio clips are unassigned by design.** The suite proves cue dispatch, mute behaviour and save
+  persistence through a shim `AudioSource`; it cannot prove audible playback, mixing or real clip
+  length.
+- **RNG distributions** (40% event chance, event selection) are exercised deterministically
+  (forced trigger + 100% chance), not statistically.
+- **Web prototype not touched.** `web_prototype/` still mirrors Phase 3; Phase 4 exists in the Unity
+  project only, as requested.
 
 ---
 
 ## 7. Recommendation
 
-Phase 3 is functionally complete and verified to the extent this environment allows: **226/226 checks,
-0 compiler errors, 0 warnings, 0 missing EN/AR keys, v1 and v2 saves still load, v3 round-trips.**
+Phase 4 is functionally complete and verified to the extent this environment allows: **307/307 checks,
+0 compiler errors, 0 warnings, 196 EN/AR keys with 0 missing, v1/v2/v3 saves still load, v4
+round-trips.**
 
-Nothing is committed yet. On your approval I will commit the 5 new scripts, the 15 modified assets and
-the extended `.qa/` harness (suggested message: *"Phase 3: room upgrades, staff and payroll, floor 2
-expansion and daily utilities"*) and push to `origin/main`.
+Nothing is committed yet. On your approval I will commit the 8 new scripts, the 13 modified assets and
+the extended `.qa/` harness (suggested message: *"Phase 4: random events, dynamic pricing, milestones
+and audio"*) and push to `origin/main`.

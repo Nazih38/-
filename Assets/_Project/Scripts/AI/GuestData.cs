@@ -90,6 +90,9 @@ namespace HotelTycoon.AI
         [Tooltip("VIPs pay more and react far more strongly to a matched preference.")]
         public bool isVip;
 
+        [Tooltip("A quality inspector sent by a random event; judges the room at checkout.")]
+        public bool isInspector;
+
         public GuestPreference preference = GuestPreference.None;
 
         [Tooltip("Set when the front desk blacklists this guest.")]

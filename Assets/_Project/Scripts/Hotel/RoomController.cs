@@ -40,6 +40,7 @@ namespace HotelTycoon.Hotel
 
         private MaterialPropertyBlock _propertyBlock;
         private bool _inspected;
+        private decimal _priceMultiplier = 1m;
 
         public RoomData Data => _data;
         public RoomStatus Status => _status;
@@ -77,8 +78,28 @@ namespace HotelTycoon.Hotel
             }
         }
 
-        /// <summary>What the room actually sells for: base rate plus every upgrade.</summary>
-        public decimal NightlyRate => BaseNightlyRate + UpgradeRateBonus;
+        /// <summary>Hotel-wide pricing stance applied to this room (1 = rack rate).</summary>
+        public decimal PriceMultiplier => _priceMultiplier;
+
+        /// <summary>
+        /// What the room actually sells for: (base rate + upgrades) x the hotel price
+        /// multiplier, rounded to whole cents so the economy never sees sub-cent money.
+        /// </summary>
+        public decimal NightlyRate
+        {
+            get
+            {
+                decimal multiplier = _priceMultiplier > 0m ? _priceMultiplier : 1m;
+                return decimal.Round(
+                    (BaseNightlyRate + UpgradeRateBonus) * multiplier, 2, MidpointRounding.AwayFromZero);
+            }
+        }
+
+        /// <summary>Applied by HotelManager when the player changes the pricing step.</summary>
+        public void SetPriceMultiplier(decimal multiplier)
+        {
+            _priceMultiplier = multiplier > 0m ? multiplier : 1m;
+        }
 
         /// <summary>Satisfaction every guest of this room receives for the upgrades.</summary>
         public float UpgradeSatisfactionBonus

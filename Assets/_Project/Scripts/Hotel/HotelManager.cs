@@ -89,6 +89,11 @@ namespace HotelTycoon.Hotel
         private bool _receptionistHired;
         private bool _floorTwoUnlocked;
 
+        // Phase 4 modifiers. PricingManager and EventManager push them in; the hotel
+        // applies them to rooms and check-in rules, so neither manager touches a guest.
+        private decimal _priceMultiplier = 1m;
+        private float _guestBudgetMultiplier = 1f;
+
         private decimal _starRatingBonus;
         private float _starRating = 3f;
         private int _currentDay = 1;
@@ -169,6 +174,36 @@ namespace HotelTycoon.Hotel
 
         /// <summary>Guests wait twice as long when a receptionist is on the desk.</summary>
         public float PatienceMultiplier => _receptionistHired ? 2f : 1f;
+
+        /// <summary>Hotel-wide price stance applied to every room (1 = rack rate).</summary>
+        public decimal PriceMultiplier => _priceMultiplier;
+
+        /// <summary>Tourist-wave budget boost for the current day (1 = normal).</summary>
+        public float GuestBudgetMultiplier => _guestBudgetMultiplier;
+
+        /// <summary>What this guest can actually spend today, wave boost included.</summary>
+        public decimal EffectiveGuestBudget(GuestData guest)
+        {
+            return guest == null ? 0m : (decimal)guest.budget * (decimal)_guestBudgetMultiplier;
+        }
+
+        /// <summary>Floor of the first occupied room, or 1. Used to aim a noise penalty.</summary>
+        public int FirstOccupiedFloor
+        {
+            get
+            {
+                for (int i = 0; i < _rooms.Count; i++)
+                {
+                    RoomController room = _rooms[i];
+                    if (room != null && room.Status == RoomStatus.Occupied)
+                    {
+                        return room.Data.floor;
+                    }
+                }
+
+                return 1;
+            }
+        }
 
         /// <summary>Rolling 1.0 - 5.0 reputation, driven by the last reviews plus tips.</summary>
         public float StarRating => _starRating;
@@ -311,8 +346,108 @@ namespace HotelTycoon.Hotel
             _receptionistHired = false;
             _floorTwoUnlocked = false;
 
+            SetPriceMultiplier(1m);
+            _guestBudgetMultiplier = 1f;
+
             RefreshState();
             RecalculateStarRating();
+        }
+
+        /// <summary>
+        /// Applies a hotel-wide price to every room, including the locked expansion wing
+        /// so it opens already priced correctly.
+        /// </summary>
+        public void SetPriceMultiplier(decimal multiplier)
+        {
+            _priceMultiplier = multiplier > 0m ? multiplier : 1m;
+
+            for (int i = 0; i < _rooms.Count; i++)
+            {
+                if (_rooms[i] != null)
+                {
+                    _rooms[i].SetPriceMultiplier(_priceMultiplier);
+                }
+            }
+
+            HotelStateChanged?.Invoke();
+        }
+
+        /// <summary>Pushed in by EventManager for a tourist wave, reset the next day.</summary>
+        public void SetGuestBudgetMultiplier(float multiplier)
+        {
+            _guestBudgetMultiplier = multiplier > 0f ? multiplier : 1f;
+        }
+
+        /// <summary>
+        /// Applies a satisfaction change to every guest currently in house. Rooms are the
+        /// source of truth, so a guest that was checked in directly is still reached.
+        /// </summary>
+        public int ApplySatisfactionToAllInHouse(float delta)
+        {
+            int affected = 0;
+
+            for (int i = 0; i < _rooms.Count; i++)
+            {
+                RoomController room = _rooms[i];
+                if (room == null || room.Status != RoomStatus.Occupied)
+                {
+                    continue;
+                }
+
+                GuestData guest = room.CurrentGuest;
+                if (guest != null && guest.state == GuestState.Staying)
+                {
+                    guest.AdjustSatisfaction(delta);
+                    affected++;
+                }
+            }
+
+            return affected;
+        }
+
+        /// <summary>Applies a satisfaction change to every guest staying on one floor.</summary>
+        public int ApplySatisfactionToFloor(int floor, float delta)
+        {
+            int affected = 0;
+
+            for (int i = 0; i < _rooms.Count; i++)
+            {
+                RoomController room = _rooms[i];
+                if (room == null || room.Status != RoomStatus.Occupied || room.Data.floor != floor)
+                {
+                    continue;
+                }
+
+                GuestData guest = room.CurrentGuest;
+                if (guest != null && guest.state == GuestState.Staying)
+                {
+                    guest.AdjustSatisfaction(delta);
+                    affected++;
+                }
+            }
+
+            return affected;
+        }
+
+        /// <summary>Posts a review that was not generated by a normal checkout (inspector).</summary>
+        public void AddBonusReview(GuestData guest, int stars, string commentKey)
+        {
+            if (guest == null)
+            {
+                return;
+            }
+
+            GuestReview review = new GuestReview(
+                guest.guestId,
+                guest.fullName,
+                Mathf.Clamp(stars, 1, 5),
+                _currentDay,
+                guest.isVip,
+                guest.channel == BookingChannel.OtaBookNow,
+                true);
+
+            review.commentKey = commentKey;
+            RegisterReview(review);
         }
 
         private void SubscribeRoom(RoomController room)
@@ -520,7 +655,7 @@ namespace HotelTycoon.Hotel
             }
 
             decimal stayTotal = room.NightlyRate * guest.nights;
-            if ((decimal)guest.budget < stayTotal)
+            if (EffectiveGuestBudget(guest) < stayTotal)
             {
                 failure = CheckInFailureReason.CannotAfford;
                 return false;
@@ -544,6 +679,13 @@ namespace HotelTycoon.Hotel
             if (upgradeBonus > 0f)
             {
                 guest.AdjustSatisfaction(upgradeBonus);
+            }
+
+            // Phase 4: value for money. A premium rate stings a little, a discount pleases.
+            float priceMood = PricingCatalog.SatisfactionDeltaOf(room.PriceMultiplier);
+            if (priceMood != 0f)
+            {
+                guest.AdjustSatisfaction(priceMood);
             }
 
             room.AssignGuest(guest);
@@ -949,6 +1091,10 @@ namespace HotelTycoon.Hotel
             }
 
             _floorTwoUnlocked = true;
+
+            // Expansion rooms were built before the price stance existed, so reapply it.
+            SetPriceMultiplier(_priceMultiplier);
+
             RefreshState();
             FloorTwoUnlocked?.Invoke();
             return true;
@@ -1400,6 +1546,11 @@ namespace HotelTycoon.Hotel
             }
 
             _starRatingBonus = (decimal)data.starRatingBonus;
+
+            // Phase 4 modifiers are owned by their managers; a load starts neutral and
+            // PricingManager/EventManager reapply the saved stance right after this.
+            SetPriceMultiplier(1m);
+            _guestBudgetMultiplier = 1f;
 
             // A saved "Occupied" room with no surviving guest is inconsistent: send it to
             // housekeeping instead of leaving a permanently blocked room.

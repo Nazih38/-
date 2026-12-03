@@ -1,7 +1,10 @@
 using System.Collections.Generic;
+using System.Text;
+using HotelTycoon.Audio;
 using HotelTycoon.Core;
 using HotelTycoon.Hotel;
 using HotelTycoon.Interaction;
+using HotelTycoon.Progression;
 using HotelTycoon.Staff;
 using TMPro;
 using UnityEngine;
@@ -37,12 +40,20 @@ namespace HotelTycoon.UI
         [SerializeField] private TMP_Text _statusText;
         [SerializeField] private TMP_Text _hintText;
 
+        [Header("Phase 4")]
+        [SerializeField] private TMP_Text _pricingText;
+        [SerializeField] private TMP_Text _milestoneText;
+        [SerializeField] private Button _muteButton;
+
         [Header("Buttons")]
         [SerializeField] private Button _openButton;
         [SerializeField] private Button _closeButton;
         [SerializeField] private Button _prevRoomButton;
         [SerializeField] private Button _nextRoomButton;
         [SerializeField] private Button _floorButton;
+
+        [Tooltip("One button per PricingCatalog step, in step order (-20% .. +20%).")]
+        [SerializeField] private Button[] _priceButtons;
 
         [Tooltip("One button per RoomUpgradeCatalog entry, in catalog order.")]
         [SerializeField] private Button[] _upgradeButtons;
@@ -57,6 +68,9 @@ namespace HotelTycoon.UI
         private StaffManager _staff;
         private EconomyManager _economy;
         private LocalizationManager _localization;
+        private PricingManager _pricing;
+        private MilestoneManager _milestones;
+        private AudioManager _audio;
 
         private int _roomIndex;
         private bool _isOpen;
@@ -72,13 +86,19 @@ namespace HotelTycoon.UI
             StaffManager staff,
             EconomyManager economy,
             LocalizationManager localization,
-            FirstPersonController player)
+            FirstPersonController player,
+            PricingManager pricing = null,
+            MilestoneManager milestones = null,
+            AudioManager audio = null)
         {
             _hotel = hotel;
             _upgrades = upgrades;
             _staff = staff;
             _economy = economy;
             _localization = localization;
+            _pricing = pricing;
+            _milestones = milestones;
+            _audio = audio;
             _player = player != null ? player : _player;
 
             WireButtons();
@@ -108,6 +128,21 @@ namespace HotelTycoon.UI
             if (_localization != null)
             {
                 _localization.LanguageChanged += HandleLanguageChanged;
+            }
+
+            if (_pricing != null)
+            {
+                _pricing.PriceChanged += HandlePriceChanged;
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.MilestoneCompleted += HandleMilestoneCompleted;
+            }
+
+            if (_audio != null)
+            {
+                _audio.MuteChanged += HandleMuteChanged;
             }
 
             if (_panel != null)
@@ -145,6 +180,21 @@ namespace HotelTycoon.UI
             if (_localization != null)
             {
                 _localization.LanguageChanged -= HandleLanguageChanged;
+            }
+
+            if (_pricing != null)
+            {
+                _pricing.PriceChanged -= HandlePriceChanged;
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.MilestoneCompleted -= HandleMilestoneCompleted;
+            }
+
+            if (_audio != null)
+            {
+                _audio.MuteChanged -= HandleMuteChanged;
             }
         }
 
@@ -267,6 +317,27 @@ namespace HotelTycoon.UI
             RefreshLabels();
         }
 
+        private void OnPrice(int index)
+        {
+            if (_pricing == null || !_pricing.SetStep(index))
+            {
+                return;
+            }
+
+            RefreshLabels();
+        }
+
+        private void OnMute()
+        {
+            if (_audio == null)
+            {
+                return;
+            }
+
+            _audio.ToggleMute();
+            RefreshLabels();
+        }
+
         private void OnPrevRoom()
         {
             if (_rooms.Count == 0)
@@ -377,6 +448,30 @@ namespace HotelTycoon.UI
             }
         }
 
+        private void HandlePriceChanged(int step, decimal multiplier)
+        {
+            if (_isOpen)
+            {
+                RefreshLabels();
+            }
+        }
+
+        private void HandleMilestoneCompleted(MilestoneData data)
+        {
+            if (_isOpen)
+            {
+                RefreshLabels();
+            }
+        }
+
+        private void HandleMuteChanged(bool muted)
+        {
+            if (_isOpen)
+            {
+                RefreshLabels();
+            }
+        }
+
         // ----- Rendering -----------------------------------------------------
 
         private void RefreshRooms()
@@ -452,6 +547,77 @@ namespace HotelTycoon.UI
             RefreshUpgradeButtons(room);
             RefreshStaffButtons();
             RefreshFloorSection();
+            RefreshPricing();
+            RefreshMilestones();
+            RefreshMute();
+        }
+
+        private void RefreshPricing()
+        {
+            int step = _pricing != null ? _pricing.StepIndex : PricingCatalog.BaseStep;
+
+            if (_pricingText != null)
+            {
+                _pricingText.text = _localization.Get(
+                    LocKeys.PricingLine,
+                    _localization.Get(PricingCatalog.StepLocKey(step)),
+                    CurrencyFormatter.Format(_hotel != null ? _hotel.AverageNightlyRate : 0m));
+            }
+
+            if (_priceButtons == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _priceButtons.Length; i++)
+            {
+                Button button = _priceButtons[i];
+                if (button == null)
+                {
+                    continue;
+                }
+
+                button.interactable = _pricing != null && i != step;
+                SetButtonLabel(button, _localization.Get(PricingCatalog.StepLocKey(i)));
+            }
+        }
+
+        private void RefreshMilestones()
+        {
+            if (_milestoneText == null || _milestones == null)
+            {
+                return;
+            }
+
+            StringBuilder builder = new StringBuilder();
+            builder.Append(_localization.Get(
+                LocKeys.MilestoneHeader, _milestones.CompletedCount, _milestones.TotalCount));
+
+            for (int i = 0; i < MilestoneCatalog.Count; i++)
+            {
+                MilestoneDefinition definition = MilestoneCatalog.All[i];
+                bool done = _milestones.IsCompleted(definition.Id);
+
+                builder.Append('\n');
+                builder.Append(_localization.Get(
+                    LocKeys.MilestoneLine,
+                    _localization.Get(done ? LocKeys.MilestoneDoneMark : LocKeys.MilestonePendingMark),
+                    _localization.Get(definition.TitleKey),
+                    CurrencyFormatter.Format(definition.Reward)));
+            }
+
+            _milestoneText.text = builder.ToString();
+        }
+
+        private void RefreshMute()
+        {
+            if (_muteButton == null)
+            {
+                return;
+            }
+
+            bool muted = _audio != null && _audio.Muted;
+            SetButtonLabel(_muteButton, _localization.Get(muted ? LocKeys.AudioUnmute : LocKeys.AudioMute));
         }
 
         private void RefreshUpgradeButtons(RoomController room)
@@ -615,6 +781,25 @@ namespace HotelTycoon.UI
                 _floorButton.onClick.AddListener(OnFloorTwo);
             }
 
+            if (_muteButton != null)
+            {
+                _muteButton.onClick.AddListener(OnMute);
+            }
+
+            if (_priceButtons != null)
+            {
+                for (int i = 0; i < _priceButtons.Length; i++)
+                {
+                    if (_priceButtons[i] == null)
+                    {
+                        continue;
+                    }
+
+                    int index = i;
+                    _priceButtons[i].onClick.AddListener(() => OnPrice(index));
+                }
+            }
+
             if (_upgradeButtons != null)
             {
                 for (int i = 0; i < _upgradeButtons.Length; i++)
@@ -669,6 +854,11 @@ namespace HotelTycoon.UI
             if (_floorButton != null)
             {
                 _floorButton.onClick.RemoveListener(OnFloorTwo);
+            }
+
+            if (_muteButton != null)
+            {
+                _muteButton.onClick.RemoveListener(OnMute);
             }
         }
     }

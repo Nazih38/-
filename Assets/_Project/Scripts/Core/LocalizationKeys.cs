@@ -177,5 +177,73 @@ namespace HotelTycoon.Core
 
         // Maintenance task descriptions
         public const string MaintenanceGuestReported = "maintenance.guestReported";
+
+        // ----- Phase 4 · random events --------------------------------------
+        public const string EventTouristWaveTitle = "event.touristWave.title";
+        public const string EventTouristWaveDesc = "event.touristWave.desc";
+        public const string EventPowerOutageTitle = "event.powerOutage.title";
+        public const string EventPowerOutageDesc = "event.powerOutage.desc";
+        public const string EventInspectorTitle = "event.inspector.title";
+        public const string EventInspectorDesc = "event.inspector.desc";
+        public const string EventNoiseTitle = "event.noise.title";
+        public const string EventNoiseDesc = "event.noise.desc";
+
+        public const string EventChoiceAcknowledge = "event.choice.acknowledge";
+        public const string EventChoicePayGenerator = "event.choice.payGenerator";
+        public const string EventChoiceWaitOutage = "event.choice.waitOutage";
+        public const string EventChoiceAddressNoise = "event.choice.addressNoise";
+        public const string EventChoiceIgnoreNoise = "event.choice.ignoreNoise";
+
+        public const string EventBannerLine = "event.banner.line";
+        public const string EventNoActive = "event.none";
+
+        public const string NoticeEventTriggered = "notice.eventTriggered";
+        public const string NoticeGeneratorPaid = "notice.generatorPaid";
+        public const string NoticeOutagePenalty = "notice.outagePenalty";
+        public const string NoticeNoisePenalty = "notice.noisePenalty";
+        public const string NoticeNoiseHandled = "notice.noiseHandled";
+        public const string NoticeTouristWave = "notice.touristWave";
+        public const string NoticeInspectorArrived = "notice.inspectorArrived";
+        public const string NoticeInspectorGrant = "notice.inspectorGrant";
+        public const string NoticeInspectorNoGrant = "notice.inspectorNoGrant";
+
+        public const string ReviewInspectorGrant = "review.inspectorGrant";
+        public const string ReviewInspectorNoGrant = "review.inspectorNoGrant";
+
+        // ----- Phase 4 · dynamic pricing ------------------------------------
+        public const string PricingTitle = "pricing.title";
+        public const string PricingLine = "pricing.line";
+        public const string PricingStepMinus20 = "pricing.step.minus20";
+        public const string PricingStepMinus10 = "pricing.step.minus10";
+        public const string PricingStepBase = "pricing.step.base";
+        public const string PricingStepPlus10 = "pricing.step.plus10";
+        public const string PricingStepPlus20 = "pricing.step.plus20";
+        public const string NoticePriceChanged = "notice.priceChanged";
+
+        // ----- Phase 4 · milestones -----------------------------------------
+        public const string MilestoneFirstCheckInTitle = "milestone.firstCheckIn.title";
+        public const string MilestoneFirstCheckInDesc = "milestone.firstCheckIn.desc";
+        public const string MilestoneFirstInspectionTitle = "milestone.firstInspection.title";
+        public const string MilestoneFirstInspectionDesc = "milestone.firstInspection.desc";
+        public const string MilestoneFirstUpgradeTitle = "milestone.firstUpgrade.title";
+        public const string MilestoneFirstUpgradeDesc = "milestone.firstUpgrade.desc";
+        public const string MilestoneFirstHireTitle = "milestone.firstHire.title";
+        public const string MilestoneFirstHireDesc = "milestone.firstHire.desc";
+        public const string MilestoneFourStarsTitle = "milestone.fourStars.title";
+        public const string MilestoneFourStarsDesc = "milestone.fourStars.desc";
+        public const string MilestoneFloorTwoTitle = "milestone.floorTwo.title";
+        public const string MilestoneFloorTwoDesc = "milestone.floorTwo.desc";
+
+        public const string MilestoneHeader = "milestone.header";
+        public const string MilestoneLine = "milestone.line";
+        public const string MilestoneDoneMark = "milestone.mark.done";
+        public const string MilestonePendingMark = "milestone.mark.pending";
+        public const string NoticeMilestone = "notice.milestone";
+
+        // ----- Phase 4 · audio ----------------------------------------------
+        public const string AudioMute = "audio.mute";
+        public const string AudioUnmute = "audio.unmute";
+        public const string NoticeAudioMuted = "notice.audioMuted";
+        public const string NoticeAudioUnmuted = "notice.audioUnmuted";
     }
 }

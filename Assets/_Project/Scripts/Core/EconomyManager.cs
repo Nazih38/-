@@ -19,7 +19,13 @@ namespace HotelTycoon.Core
         Commission,
 
         /// <summary>Daily base utility fee plus per-occupied-room usage (Phase 3).</summary>
-        Utilities
+        Utilities,
+
+        /// <summary>
+        /// One-time grants and event costs (milestones, excellence grant, emergency
+        /// generator). Kept apart so the audit P&L never counts them as operating costs.
+        /// </summary>
+        Bonus
     }
 
     /// <summary>Immutable record of one cash movement, used by UI and future analytics.</summary>

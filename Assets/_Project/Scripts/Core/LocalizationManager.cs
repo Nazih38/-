@@ -299,7 +299,78 @@ namespace HotelTycoon.Core
             { LocKeys.NoticeFloorTwo, "Floor 2 is open: 4 more rooms are now sellable." },
 
             { LocKeys.NightAuditPayroll, "Payroll: -{0}" },
-            { LocKeys.NightAuditUtilities, "Utilities: -{0}" }
+            { LocKeys.NightAuditUtilities, "Utilities: -{0}" },
+
+            // Phase 4 · random events
+            { LocKeys.EventTouristWaveTitle, "Tourist wave" },
+            { LocKeys.EventTouristWaveDesc,
+                "The town is buzzing: arrivals are 50% faster and guest budgets are 20% higher for the rest of the day." },
+            { LocKeys.EventPowerOutageTitle, "Power outage" },
+            { LocKeys.EventPowerOutageDesc,
+                "The block lost power. Pay for the emergency generator or wait it out." },
+            { LocKeys.EventInspectorTitle, "Mystery quality inspector" },
+            { LocKeys.EventInspectorDesc,
+                "A quality inspector booked a room. An inspected room with at least one upgrade earns a {0} excellence grant." },
+            { LocKeys.EventNoiseTitle, "Noise complaint" },
+            { LocKeys.EventNoiseDesc, "A guest is complaining about noise from the neighbouring room." },
+
+            { LocKeys.EventChoiceAcknowledge, "Got it" },
+            { LocKeys.EventChoicePayGenerator, "Emergency generator · {0}" },
+            { LocKeys.EventChoiceWaitOutage, "Wait it out" },
+            { LocKeys.EventChoiceAddressNoise, "Address it now" },
+            { LocKeys.EventChoiceIgnoreNoise, "Ignore it" },
+
+            { LocKeys.EventBannerLine, "{0} — {1}" },
+            { LocKeys.EventNoActive, "No events today" },
+
+            { LocKeys.NoticeEventTriggered, "Today's event: {0}" },
+            { LocKeys.NoticeGeneratorPaid, "Emergency generator paid: {0}" },
+            { LocKeys.NoticeOutagePenalty, "The outage cost every guest 10 satisfaction." },
+            { LocKeys.NoticeNoisePenalty, "Ignored noise cost neighbouring guests 12 satisfaction." },
+            { LocKeys.NoticeNoiseHandled, "The noise complaint was settled." },
+            { LocKeys.NoticeTouristWave, "Tourist wave: arrivals +50%, budgets +20%." },
+            { LocKeys.NoticeInspectorArrived, "A quality inspector is waiting at the front desk." },
+            { LocKeys.NoticeInspectorGrant, "Excellence grant awarded: {0}" },
+            { LocKeys.NoticeInspectorNoGrant, "The inspector left without awarding a grant." },
+
+            { LocKeys.ReviewInspectorGrant, "Spotless upgraded room. An example for the whole industry." },
+            { LocKeys.ReviewInspectorNoGrant, "Acceptable stay, but the room did not stand out." },
+
+            // Phase 4 · dynamic pricing
+            { LocKeys.PricingTitle, "Nightly pricing" },
+            { LocKeys.PricingLine, "Rate {0} · average {1}" },
+            { LocKeys.PricingStepMinus20, "-20%" },
+            { LocKeys.PricingStepMinus10, "-10%" },
+            { LocKeys.PricingStepBase, "0%" },
+            { LocKeys.PricingStepPlus10, "+10%" },
+            { LocKeys.PricingStepPlus20, "+20%" },
+            { LocKeys.NoticePriceChanged, "Nightly prices set to {0}." },
+
+            // Phase 4 · milestones
+            { LocKeys.MilestoneFirstCheckInTitle, "First check-in" },
+            { LocKeys.MilestoneFirstCheckInDesc, "Welcome your first guest." },
+            { LocKeys.MilestoneFirstInspectionTitle, "First inspected room" },
+            { LocKeys.MilestoneFirstInspectionDesc, "Inspect a clean room before a guest arrives." },
+            { LocKeys.MilestoneFirstUpgradeTitle, "First room upgrade" },
+            { LocKeys.MilestoneFirstUpgradeDesc, "Install an upgrade in any room." },
+            { LocKeys.MilestoneFirstHireTitle, "First staff hire" },
+            { LocKeys.MilestoneFirstHireDesc, "Hire your first team member." },
+            { LocKeys.MilestoneFourStarsTitle, "Reach 4.0 stars" },
+            { LocKeys.MilestoneFourStarsDesc, "Lift the hotel rating to four stars." },
+            { LocKeys.MilestoneFloorTwoTitle, "Unlock floor 2" },
+            { LocKeys.MilestoneFloorTwoDesc, "Open the expansion wing." },
+
+            { LocKeys.MilestoneHeader, "Milestones {0}/{1}" },
+            { LocKeys.MilestoneLine, "{0} {1} · {2}" },
+            { LocKeys.MilestoneDoneMark, "✓" },
+            { LocKeys.MilestonePendingMark, "○" },
+            { LocKeys.NoticeMilestone, "Milestone complete: {0} +{1}" },
+
+            // Phase 4 · audio
+            { LocKeys.AudioMute, "Mute audio" },
+            { LocKeys.AudioUnmute, "Unmute audio" },
+            { LocKeys.NoticeAudioMuted, "Audio muted." },
+            { LocKeys.NoticeAudioUnmuted, "Audio unmuted." }
         };
 
         private static readonly Dictionary<string, string> ArabicDefaults = new Dictionary<string, string>
@@ -461,7 +532,78 @@ namespace HotelTycoon.Core
             { LocKeys.NoticeFloorTwo, "الطابق الثاني مفتوح: 4 غرف إضافية قابلة للبيع." },
 
             { LocKeys.NightAuditPayroll, "الرواتب: -{0}" },
-            { LocKeys.NightAuditUtilities, "المرافق: -{0}" }
+            { LocKeys.NightAuditUtilities, "المرافق: -{0}" },
+
+            // المرحلة 4 · الأحداث العشوائية
+            { LocKeys.EventTouristWaveTitle, "موجة سياحية" },
+            { LocKeys.EventTouristWaveDesc,
+                "المدينة مزدحمة: الوصول أسرع بنسبة 50% وميزانيات الضيوف أعلى بنسبة 20% لبقية اليوم." },
+            { LocKeys.EventPowerOutageTitle, "انقطاع الكهرباء" },
+            { LocKeys.EventPowerOutageDesc,
+                "انقطعت الكهرباء عن الحي. ادفع للمولد الاحتياطي أو انتظر حتى تعود." },
+            { LocKeys.EventInspectorTitle, "مفتش جودة سري" },
+            { LocKeys.EventInspectorDesc,
+                "حجز مفتش جودة غرفة. الغرفة المفتشة التي تحتوي على ترقية واحدة على الأقل تمنح منحة تميز بقيمة {0}." },
+            { LocKeys.EventNoiseTitle, "شكوى ضوضاء" },
+            { LocKeys.EventNoiseDesc, "أحد الضيوف يشتكي من ضوضاء الغرفة المجاورة." },
+
+            { LocKeys.EventChoiceAcknowledge, "حسنًا" },
+            { LocKeys.EventChoicePayGenerator, "المولد الاحتياطي · {0}" },
+            { LocKeys.EventChoiceWaitOutage, "انتظر حتى تعود" },
+            { LocKeys.EventChoiceAddressNoise, "معالجتها الآن" },
+            { LocKeys.EventChoiceIgnoreNoise, "تجاهلها" },
+
+            { LocKeys.EventBannerLine, "{0} — {1}" },
+            { LocKeys.EventNoActive, "لا أحداث اليوم" },
+
+            { LocKeys.NoticeEventTriggered, "حدث اليوم: {0}" },
+            { LocKeys.NoticeGeneratorPaid, "تم دفع المولد الاحتياطي: {0}" },
+            { LocKeys.NoticeOutagePenalty, "كلف انقطاع الكهرباء كل ضيف 10 نقاط رضا." },
+            { LocKeys.NoticeNoisePenalty, "كلفت الضوضاء المتجاهلة الضيوف المجاورين 12 نقطة رضا." },
+            { LocKeys.NoticeNoiseHandled, "تمت تسوية شكوى الضوضاء." },
+            { LocKeys.NoticeTouristWave, "موجة سياحية: الوصول +50% والميزانيات +20%." },
+            { LocKeys.NoticeInspectorArrived, "مفتش جودة ينتظر في مكتب الاستقبال." },
+            { LocKeys.NoticeInspectorGrant, "تم منح منحة التميز: {0}" },
+            { LocKeys.NoticeInspectorNoGrant, "غادر المفتش دون منح أي منحة." },
+
+            { LocKeys.ReviewInspectorGrant, "غرفة مطورة نظيفة تمامًا. مثال يحتذى به في القطاع." },
+            { LocKeys.ReviewInspectorNoGrant, "إقامة مقبولة، لكن الغرفة لم تكن مميزة." },
+
+            // المرحلة 4 · التسعير الديناميكي
+            { LocKeys.PricingTitle, "أسعار الليلة" },
+            { LocKeys.PricingLine, "السعر {0} · المتوسط {1}" },
+            { LocKeys.PricingStepMinus20, "-20%" },
+            { LocKeys.PricingStepMinus10, "-10%" },
+            { LocKeys.PricingStepBase, "0%" },
+            { LocKeys.PricingStepPlus10, "+10%" },
+            { LocKeys.PricingStepPlus20, "+20%" },
+            { LocKeys.NoticePriceChanged, "تم ضبط أسعار الليلة على {0}." },
+
+            // المرحلة 4 · الإنجازات
+            { LocKeys.MilestoneFirstCheckInTitle, "أول تسجيل وصول" },
+            { LocKeys.MilestoneFirstCheckInDesc, "رحّب بأول ضيف لك." },
+            { LocKeys.MilestoneFirstInspectionTitle, "أول فحص غرفة" },
+            { LocKeys.MilestoneFirstInspectionDesc, "افحص غرفة نظيفة قبل وصول الضيف." },
+            { LocKeys.MilestoneFirstUpgradeTitle, "أول ترقية غرفة" },
+            { LocKeys.MilestoneFirstUpgradeDesc, "ركّب ترقية في أي غرفة." },
+            { LocKeys.MilestoneFirstHireTitle, "أول تعيين موظف" },
+            { LocKeys.MilestoneFirstHireDesc, "وظّف أول عضو في الفريق." },
+            { LocKeys.MilestoneFourStarsTitle, "الوصول إلى 4.0 نجوم" },
+            { LocKeys.MilestoneFourStarsDesc, "ارفع تقييم الفندق إلى أربع نجوم." },
+            { LocKeys.MilestoneFloorTwoTitle, "فتح الطابق الثاني" },
+            { LocKeys.MilestoneFloorTwoDesc, "افتح جناح التوسعة." },
+
+            { LocKeys.MilestoneHeader, "الإنجازات {0}/{1}" },
+            { LocKeys.MilestoneLine, "{0} {1} · {2}" },
+            { LocKeys.MilestoneDoneMark, "✓" },
+            { LocKeys.MilestonePendingMark, "○" },
+            { LocKeys.NoticeMilestone, "اكتمل الإنجاز: {0} +{1}" },
+
+            // المرحلة 4 · الصوت
+            { LocKeys.AudioMute, "كتم الصوت" },
+            { LocKeys.AudioUnmute, "إلغاء كتم الصوت" },
+            { LocKeys.NoticeAudioMuted, "تم كتم الصوت." },
+            { LocKeys.NoticeAudioUnmuted, "تم إلغاء كتم الصوت." }
         };
     }
 }

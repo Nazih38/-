@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using HotelTycoon.AI;
+using HotelTycoon.Events;
 using HotelTycoon.Hotel;
+using HotelTycoon.Progression;
 using HotelTycoon.Staff;
 
 namespace HotelTycoon.Core
@@ -49,7 +51,7 @@ namespace HotelTycoon.Core
     [Serializable]
     public sealed class HotelSaveData
     {
-        public int version = 3;
+        public int version = 4;
         public long savedAtUtcTicks;
 
         // Clock
@@ -90,5 +92,13 @@ namespace HotelTycoon.Core
         // Phase 3 world state
         public bool floorTwoUnlocked;
         public List<StaffData> staff = new List<StaffData>();
+
+        // Phase 4 world state. Defaults keep v1/v2/v3 saves valid: rack rate, no event,
+        // sound on and no milestone claimed yet.
+        public double priceMultiplier = 1.0;
+        public bool audioMuted;
+        public HotelEventData activeEvent;
+        public int lastEventDay;
+        public List<MilestoneData> milestones = new List<MilestoneData>();
     }
 }

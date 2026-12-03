@@ -1,9 +1,12 @@
 using System;
 using System.Reflection;
 using HotelTycoon.AI;
+using HotelTycoon.Audio;
+using HotelTycoon.Events;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
 using HotelTycoon.Interaction;
+using HotelTycoon.Progression;
 using HotelTycoon.Staff;
 using HotelTycoon.UI;
 using TMPro;
@@ -371,6 +374,10 @@ namespace HotelTycoon.Core
             GuestSpawner spawner = root.AddComponent<GuestSpawner>();
             StaffManager staff = root.AddComponent<StaffManager>();
             UpgradeManager upgrades = root.AddComponent<UpgradeManager>();
+            PricingManager pricing = root.AddComponent<PricingManager>();
+            EventManager events = root.AddComponent<EventManager>();
+            MilestoneManager milestones = root.AddComponent<MilestoneManager>();
+            AudioManager audio = root.AddComponent<AudioManager>();
             GameManager gameManager = root.AddComponent<GameManager>();
 
             SetField(hotel, "_roomsRoot", roomsRoot);
@@ -388,6 +395,10 @@ namespace HotelTycoon.Core
             SetField(gameManager, "_spawner", spawner);
             SetField(gameManager, "_staff", staff);
             SetField(gameManager, "_upgrades", upgrades);
+            SetField(gameManager, "_pricing", pricing);
+            SetField(gameManager, "_events", events);
+            SetField(gameManager, "_milestones", milestones);
+            SetField(gameManager, "_audio", audio);
             SetField(gameManager, "_managementUI", managementUI);
             SetField(gameManager, "_playerInteraction", interaction);
             SetField(gameManager, "_hud", hud);
@@ -479,6 +490,24 @@ namespace HotelTycoon.Core
             SetField(hud, "_speedText", speedText);
             SetField(hud, "_promptText", promptText);
             SetField(hud, "_notificationText", notificationText);
+
+            // --- Phase 4 random event banner ------------------------------------
+            Image eventBanner = CreateImage("EventBanner", hudRoot, PanelColor,
+                AnchorTopCenter(), AnchorTopCenter(), new Vector2(-560f, -330f), new Vector2(560f, -196f));
+
+            TMP_Text eventText = CreateText(eventBanner.transform, "EventText", string.Empty, 21f,
+                TextAlignmentOptions.Center, AccentColor, AnchorTopLeft(), AnchorTopRight(),
+                new Vector2(16f, -124f), new Vector2(-16f, -8f));
+
+            Button eventChoiceFirst = CreateButton(eventBanner.transform, "EventChoiceFirstButton", "Got it", ButtonColor,
+                AnchorBottomLeft(), AnchorBottomCenter(), new Vector2(16f, 8f), new Vector2(-6f, 52f), 18f);
+            Button eventChoiceSecond = CreateButton(eventBanner.transform, "EventChoiceSecondButton", "Ignore it", ButtonQuietColor,
+                AnchorBottomCenter(), AnchorBottomRight(), new Vector2(6f, 8f), new Vector2(-16f, 52f), 18f);
+
+            SetField(hud, "_eventPanel", eventBanner.gameObject);
+            SetField(hud, "_eventText", eventText);
+            SetField(hud, "_eventChoiceButtons", new[] { eventChoiceFirst, eventChoiceSecond });
+            eventBanner.gameObject.SetActive(false);
 
             // --- Front desk ---------------------------------------------------
             RectTransform deskPanel = CreateRect("FrontDeskPanel", canvasRoot, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
@@ -633,7 +662,7 @@ namespace HotelTycoon.Core
             manageDim.raycastTarget = true;
 
             Image manageWindow = CreateImage("Window", managePanel, PanelColor,
-                AnchorCenter(), AnchorCenter(), new Vector2(-450f, -380f), new Vector2(450f, 380f));
+                AnchorCenter(), AnchorCenter(), new Vector2(-470f, -460f), new Vector2(470f, 460f));
 
             TMP_Text manageTitle = CreateText(manageWindow.transform, "Title", "Hotel management", 34f,
                 TextAlignmentOptions.Left, AccentColor, AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -72f), new Vector2(600f, -22f));
@@ -674,6 +703,30 @@ namespace HotelTycoon.Core
             Button unlockFloorTwo = CreateButton(manageWindow.transform, "UnlockFloorButton", "Unlock floor 2", ButtonColor,
                 AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -510f), new Vector2(430f, -462f), 20f);
 
+            // --- Phase 4 dynamic pricing --------------------------------------
+            TMP_Text managePricing = CreateText(manageWindow.transform, "PricingText", string.Empty, 20f,
+                TextAlignmentOptions.Left, TextColor, AnchorTopLeft(), AnchorTopLeft(),
+                new Vector2(30f, -566f), new Vector2(760f, -522f));
+
+            Button priceMinus20 = CreateButton(manageWindow.transform, "PriceMinus20Button", "-20%", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(30f, -626f), new Vector2(196f, -580f), 18f);
+            Button priceMinus10 = CreateButton(manageWindow.transform, "PriceMinus10Button", "-10%", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(206f, -626f), new Vector2(372f, -580f), 18f);
+            Button priceBase = CreateButton(manageWindow.transform, "PriceBaseButton", "0%", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(382f, -626f), new Vector2(548f, -580f), 18f);
+            Button pricePlus10 = CreateButton(manageWindow.transform, "PricePlus10Button", "+10%", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(558f, -626f), new Vector2(724f, -580f), 18f);
+            Button pricePlus20 = CreateButton(manageWindow.transform, "PricePlus20Button", "+20%", ButtonQuietColor,
+                AnchorTopLeft(), AnchorTopLeft(), new Vector2(734f, -626f), new Vector2(900f, -580f), 18f);
+
+            // --- Phase 4 milestone ladder -------------------------------------
+            TMP_Text manageMilestones = CreateText(manageWindow.transform, "MilestoneText", string.Empty, 15f,
+                TextAlignmentOptions.TopLeft, MutedTextColor, AnchorTopLeft(), AnchorTopLeft(),
+                new Vector2(30f, -770f), new Vector2(900f, -642f));
+
+            Button manageMute = CreateButton(manageWindow.transform, "MuteButton", "Mute audio", ButtonQuietColor,
+                AnchorBottomLeft(), AnchorBottomLeft(), new Vector2(30f, 24f), new Vector2(230f, 82f), 18f);
+
             TMP_Text manageStatus = CreateText(manageWindow.transform, "StatusText", string.Empty, 20f,
                 TextAlignmentOptions.Center, GoodColor, AnchorBottomLeft(), AnchorBottomRight(),
                 new Vector2(30f, 148f), new Vector2(-30f, 194f));
@@ -698,6 +751,10 @@ namespace HotelTycoon.Core
             SetField(managementUI, "_prevRoomButton", manageRoomPrev);
             SetField(managementUI, "_nextRoomButton", manageRoomNext);
             SetField(managementUI, "_floorButton", unlockFloorTwo);
+            SetField(managementUI, "_pricingText", managePricing);
+            SetField(managementUI, "_milestoneText", manageMilestones);
+            SetField(managementUI, "_muteButton", manageMute);
+            SetField(managementUI, "_priceButtons", new[] { priceMinus20, priceMinus10, priceBase, pricePlus10, pricePlus20 });
             SetField(managementUI, "_upgradeButtons", new[] { upgradeSmartTv, upgradePremiumBed, upgradeLuxuryAc, upgradeDecor });
             SetField(managementUI, "_hireButtons", new[] { hireHousekeeper, hireReceptionist, hireTechnician });
             managePanel.gameObject.SetActive(false);

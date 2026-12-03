@@ -1,8 +1,11 @@
 using System.Globalization;
 using HotelTycoon.AI;
+using HotelTycoon.Audio;
+using HotelTycoon.Events;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
 using HotelTycoon.Interaction;
+using HotelTycoon.Progression;
 using HotelTycoon.Staff;
 using HotelTycoon.UI;
 using UnityEngine;
@@ -36,6 +39,12 @@ namespace HotelTycoon.Core
         [SerializeField] private GuestSpawner _spawner;
         [SerializeField] private StaffManager _staff;
         [SerializeField] private UpgradeManager _upgrades;
+
+        [Header("Phase 4 managers")]
+        [SerializeField] private PricingManager _pricing;
+        [SerializeField] private EventManager _events;
+        [SerializeField] private MilestoneManager _milestones;
+        [SerializeField] private AudioManager _audio;
 
         [Header("Player & UI")]
         [SerializeField] private PlayerInteraction _playerInteraction;
@@ -123,6 +132,26 @@ namespace HotelTycoon.Core
                 _spawner.Initialize(_hotel, _time);
             }
 
+            if (_pricing != null)
+            {
+                _pricing.Initialize(_hotel, _spawner);
+            }
+
+            if (_events != null)
+            {
+                _events.Initialize(_hotel, _economy, _spawner);
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.Initialize(_economy, _hotel);
+            }
+
+            if (_audio != null)
+            {
+                _audio.Initialize();
+            }
+
             if (_playerInteraction != null)
             {
                 _playerInteraction.Initialize(_localization);
@@ -130,7 +159,8 @@ namespace HotelTycoon.Core
 
             if (_hud != null)
             {
-                _hud.Initialize(_time, _economy, _hotel, _housekeeping, _playerInteraction, _localization);
+                _hud.Initialize(_time, _economy, _hotel, _housekeeping, _playerInteraction,
+                    _localization, _events);
             }
 
             if (_frontDeskUI != null)
@@ -147,7 +177,7 @@ namespace HotelTycoon.Core
             {
                 _managementUI.Initialize(_hotel, _upgrades, _staff, _economy, _localization, _playerInteraction != null
                     ? _playerInteraction.GetComponent<FirstPersonController>()
-                    : null);
+                    : null, _pricing, _milestones, _audio);
             }
         }
 
@@ -164,6 +194,7 @@ namespace HotelTycoon.Core
             {
                 _time.NightAuditTriggered += HandleNightAuditTriggered;
                 _time.HourChanged += HandleHourChanged;
+                _time.DayChanged += HandleDayChanged;
 
                 if (_hotel != null)
                 {
@@ -180,6 +211,7 @@ namespace HotelTycoon.Core
             {
                 _hotel.RevenueGenerated += HandleRevenueGenerated;
                 _hotel.GuestRegistered += HandleGuestRegistered;
+                _hotel.GuestCheckedIn += HandleGuestCheckedIn;
                 _hotel.GuestCheckedOut += HandleGuestCheckedOut;
                 _hotel.MaintenanceRequested += HandleMaintenanceRequested;
                 _hotel.CommissionCharged += HandleCommissionCharged;
@@ -233,6 +265,27 @@ namespace HotelTycoon.Core
                     _housekeeping.LostItemFound += _hotel.RegisterLostItem;
                 }
             }
+
+            if (_events != null)
+            {
+                _events.EventTriggered += HandleEventTriggered;
+                _events.OutcomeReported += HandleEventOutcome;
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.MilestoneCompleted += HandleMilestoneCompleted;
+            }
+
+            if (_pricing != null)
+            {
+                _pricing.PriceChanged += HandlePriceChanged;
+            }
+
+            if (_audio != null)
+            {
+                _audio.MuteChanged += HandleMuteChanged;
+            }
         }
 
         private void UnwireEvents()
@@ -248,6 +301,7 @@ namespace HotelTycoon.Core
             {
                 _time.NightAuditTriggered -= HandleNightAuditTriggered;
                 _time.HourChanged -= HandleHourChanged;
+                _time.DayChanged -= HandleDayChanged;
 
                 if (_hotel != null)
                 {
@@ -264,6 +318,7 @@ namespace HotelTycoon.Core
             {
                 _hotel.RevenueGenerated -= HandleRevenueGenerated;
                 _hotel.GuestRegistered -= HandleGuestRegistered;
+                _hotel.GuestCheckedIn -= HandleGuestCheckedIn;
                 _hotel.GuestCheckedOut -= HandleGuestCheckedOut;
                 _hotel.MaintenanceRequested -= HandleMaintenanceRequested;
                 _hotel.CommissionCharged -= HandleCommissionCharged;
@@ -317,6 +372,27 @@ namespace HotelTycoon.Core
                     _housekeeping.LostItemFound -= _hotel.RegisterLostItem;
                 }
             }
+
+            if (_events != null)
+            {
+                _events.EventTriggered -= HandleEventTriggered;
+                _events.OutcomeReported -= HandleEventOutcome;
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.MilestoneCompleted -= HandleMilestoneCompleted;
+            }
+
+            if (_pricing != null)
+            {
+                _pricing.PriceChanged -= HandlePriceChanged;
+            }
+
+            if (_audio != null)
+            {
+                _audio.MuteChanged -= HandleMuteChanged;
+            }
         }
 
         // ----- Game flow -----------------------------------------------------
@@ -367,6 +443,26 @@ namespace HotelTycoon.Core
             if (_upgrades != null)
             {
                 _upgrades.WriteTo(data);
+            }
+
+            if (_pricing != null)
+            {
+                _pricing.WriteTo(data);
+            }
+
+            if (_events != null)
+            {
+                _events.WriteTo(data);
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.WriteTo(data);
+            }
+
+            if (_audio != null)
+            {
+                _audio.WriteTo(data);
             }
 
             _saveLoad.Save(data);
@@ -423,6 +519,27 @@ namespace HotelTycoon.Core
                     _upgrades.ReadFrom(data);
                 }
 
+                // Pricing and events reapply their saved stance on top of a neutral hotel.
+                if (_pricing != null)
+                {
+                    _pricing.ReadFrom(data);
+                }
+
+                if (_events != null)
+                {
+                    _events.ReadFrom(data);
+                }
+
+                if (_milestones != null)
+                {
+                    _milestones.ReadFrom(data);
+                }
+
+                if (_audio != null)
+                {
+                    _audio.ReadFrom(data);
+                }
+
                 if (_spawner != null)
                 {
                     if (data.guests != null)
@@ -464,6 +581,8 @@ namespace HotelTycoon.Core
             {
                 return;
             }
+
+            PlayCue(SoundCue.AuditChime);
 
             // Operating costs are booked before the report is built so the night audit
             // shows a complete P&L: utilities (base + per occupied room) then payroll.
@@ -520,6 +639,88 @@ namespace HotelTycoon.Core
             {
                 _staff.ProcessFrontDeskQueue();
             }
+
+            // Noise complaints expire on a strict in-game deadline.
+            if (_events != null && _time != null)
+            {
+                _events.Tick(_time.Day, hour);
+            }
+        }
+
+        /// <summary>
+        /// Midnight roll: at most one random event per hotel day, and yesterday's
+        /// temporary modifiers (tourist wave) expire here.
+        /// </summary>
+        private void HandleDayChanged(int day)
+        {
+            if (_events != null)
+            {
+                _events.BeginDay(day);
+            }
+        }
+
+        private void HandleEventTriggered(HotelEventData data)
+        {
+            if (data == null)
+            {
+                return;
+            }
+
+            PlayCue(SoundCue.Notification);
+
+            HotelEventDefinition definition = EventCatalog.DefinitionOf(data.Type);
+            if (definition != null)
+            {
+                Notify(LocKeys.NoticeEventTriggered, Label(definition.TitleKey));
+            }
+        }
+
+        private void HandleEventOutcome(string key, decimal amount)
+        {
+            if (amount > 0m)
+            {
+                Notify(key, CurrencyFormatter.Format(amount));
+            }
+            else
+            {
+                Notify(key);
+            }
+        }
+
+        private void HandleMilestoneCompleted(MilestoneData data)
+        {
+            if (data == null || data.Definition == null)
+            {
+                return;
+            }
+
+            PlayCue(SoundCue.Notification);
+            Notify(LocKeys.NoticeMilestone,
+                Label(data.Definition.TitleKey),
+                CurrencyFormatter.Format(data.Definition.Reward));
+        }
+
+        private void HandlePriceChanged(int step, decimal multiplier)
+        {
+            if (_localization == null)
+            {
+                return;
+            }
+
+            Notify(LocKeys.NoticePriceChanged, _localization.Get(PricingCatalog.StepLocKey(step)));
+        }
+
+        private void HandleMuteChanged(bool muted)
+        {
+            Notify(muted ? LocKeys.NoticeAudioMuted : LocKeys.NoticeAudioUnmuted);
+        }
+
+        private void PlayCue(SoundCue cue)
+        {
+            if (_audio != null)
+            {
+                _audio.Play(cue);
+            }
         }
 
         /// <summary>
@@ -528,6 +729,8 @@ namespace HotelTycoon.Core
         /// </summary>
         private void HandleTransactionRecorded(TransactionRecord record)
         {
+            PlayCue(SoundCue.CashRegister);
+
             if (_hotel == null || record.Category != TransactionCategory.Maintenance || record.Amount >= 0m)
             {
                 return;
@@ -585,6 +788,11 @@ namespace HotelTycoon.Core
         {
             Notify(LocKeys.NoticeStarsChanged,
                 stars.ToString("0.0", CultureInfo.InvariantCulture));
+
+            if (_milestones != null)
+            {
+                _milestones.RecordStarRating(stars);
+            }
         }
 
         private void HandleLostItemRegistered(LostItemData item)
@@ -621,6 +829,11 @@ namespace HotelTycoon.Core
             {
                 Notify(LocKeys.NoticeInspected, room.RoomNumber);
             }
+
+            if (_milestones != null)
+            {
+                _milestones.RecordInspection();
+            }
         }
 
         private void HandleStaffHired(StaffData employee)
@@ -628,6 +841,11 @@ namespace HotelTycoon.Core
             if (employee != null)
             {
                 Notify(LocKeys.NoticeStaffHired, Label(employee.LocKey));
+            }
+
+            if (_milestones != null)
+            {
+                _milestones.RecordHire();
             }
         }
 
@@ -646,11 +864,21 @@ namespace HotelTycoon.Core
                 Notify(LocKeys.NoticeRoomUpgraded,
                     Label(RoomUpgradeCatalog.LocKeyOf(type)), room.RoomNumber);
             }
+
+            if (_milestones != null)
+            {
+                _milestones.RecordUpgrade();
+            }
         }
 
         private void HandleFloorTwoUnlocked()
         {
             Notify(LocKeys.NoticeFloorTwo);
+
+            if (_milestones != null)
+            {
+                _milestones.RecordFloorTwo();
+            }
         }
 
         /// <summary>Resolves a localization key for use as an argument inside a toast.</summary>
@@ -681,9 +909,19 @@ namespace HotelTycoon.Core
 
         private void HandleGuestRegistered(GuestData guest)
         {
+            PlayCue(SoundCue.ReceptionBell);
+
             if (guest != null)
             {
                 Notify(LocKeys.NoticeGuestArrived, guest.fullName);
+            }
+        }
+
+        private void HandleGuestCheckedIn(GuestData guest, RoomController room)
+        {
+            if (_milestones != null)
+            {
+                _milestones.RecordCheckIn();
             }
         }
 
@@ -692,6 +930,12 @@ namespace HotelTycoon.Core
             if (guest != null && room != null)
             {
                 Notify(LocKeys.NoticeGuestCheckedOut, guest.fullName, room.RoomNumber);
+            }
+
+            // The quality inspector's verdict is decided at checkout.
+            if (_events != null)
+            {
+                _events.HandleGuestCheckedOut(guest, room);
             }
         }
 
@@ -705,6 +949,8 @@ namespace HotelTycoon.Core
 
         private void HandleCleaningCompleted(CleaningTask task)
         {
+            PlayCue(SoundCue.TaskComplete);
+
             if (task != null)
             {
                 Notify(LocKeys.NoticeCleaningDone, task.roomNumber);
@@ -721,6 +967,8 @@ namespace HotelTycoon.Core
 
         private void HandleMaintenanceCompleted(MaintenanceTask task)
         {
+            PlayCue(SoundCue.TaskComplete);
+
             if (task != null)
             {
                 Notify(LocKeys.NoticeMaintenanceDone, task.roomNumber);

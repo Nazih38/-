@@ -218,7 +218,7 @@ namespace HotelTycoon.Staff
             return null;
         }
 
-        private static RoomController FindRoomFor(GuestData guest, List<RoomController> vacant)
+        private RoomController FindRoomFor(GuestData guest, List<RoomController> vacant)
         {
             if (guest == null)
             {
@@ -238,7 +238,7 @@ namespace HotelTycoon.Staff
                     continue;
                 }
 
-                if ((decimal)guest.budget < room.NightlyRate * guest.nights)
+                if (_hotel.EffectiveGuestBudget(guest) < room.NightlyRate * guest.nights)
                 {
                     continue;
                 }

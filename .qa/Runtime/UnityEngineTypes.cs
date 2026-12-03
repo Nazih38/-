@@ -203,6 +203,44 @@ namespace UnityEngine
 
     public class AudioListener : Behaviour { }
 
+    /// <summary>Headless stand-in for a clip: the QA suite only checks dispatch, not sound.</summary>
+    public class AudioClip : Object
+    {
+        public float length { get; set; }
+    }
+
+    /// <summary>
+    /// Headless AudioSource. PlayOneShot records what it was asked to play so tests can
+    /// prove the AudioManager respected the mute toggle; nothing is audible.
+    /// </summary>
+    public class AudioSource : Behaviour
+    {
+        public AudioClip clip { get; set; }
+        public bool loop { get; set; }
+        public bool playOnAwake { get; set; } = true;
+        public bool mute { get; set; }
+        public bool isPlaying { get; private set; }
+        public float volume { get; set; } = 1f;
+
+        public AudioClip lastClip { get; private set; }
+        public int playCount { get; private set; }
+
+        public void Play() => isPlaying = true;
+        public void Stop() => isPlaying = false;
+
+        public void PlayOneShot(AudioClip audioClip)
+        {
+            lastClip = audioClip;
+            playCount++;
+        }
+
+        public void PlayOneShot(AudioClip audioClip, float volumeScale)
+        {
+            lastClip = audioClip;
+            playCount++;
+        }
+    }
+
     public enum RenderMode { ScreenSpaceOverlay, ScreenSpaceCamera, WorldSpace }
 
     public class Canvas : Behaviour

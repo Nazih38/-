@@ -1,10 +1,12 @@
 using System.Collections;
 using HotelTycoon.Core;
+using HotelTycoon.Events;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
 using HotelTycoon.Interaction;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace HotelTycoon.UI
 {
@@ -29,6 +31,13 @@ namespace HotelTycoon.UI
         [Header("Notifications")]
         [SerializeField, Min(0.5f)] private float _notificationSeconds = 3.5f;
 
+        [Header("Random event banner (Phase 4)")]
+        [SerializeField] private GameObject _eventPanel;
+        [SerializeField] private TMP_Text _eventText;
+
+        [Tooltip("Two buttons: the first and second choice of the active event.")]
+        [SerializeField] private Button[] _eventChoiceButtons;
+
         [Header("Hotkeys")]
         [Tooltip("1 = normal, 2 = fast, 3 = ultra. Read once per frame; no allocation.")]
         [SerializeField] private bool _enableSpeedHotkeys = true;
@@ -39,6 +48,7 @@ namespace HotelTycoon.UI
         private HousekeepingManager _housekeeping;
         private PlayerInteraction _playerInteraction;
         private LocalizationManager _localization;
+        private EventManager _events;
 
         private Coroutine _notificationRoutine;
         private int _lastDay = -1;
@@ -51,7 +61,8 @@ namespace HotelTycoon.UI
             HotelManager hotel,
             HousekeepingManager housekeeping,
             PlayerInteraction playerInteraction,
-            LocalizationManager localization)
+            LocalizationManager localization,
+            EventManager events = null)
         {
             _time = time;
             _economy = economy;
@@ -59,6 +70,7 @@ namespace HotelTycoon.UI
             _housekeeping = housekeeping;
             _playerInteraction = playerInteraction;
             _localization = localization;
+            _events = events;
 
             if (_time != null)
             {
@@ -91,6 +103,18 @@ namespace HotelTycoon.UI
             {
                 _localization.LanguageChanged += HandleLanguageChanged;
             }
+
+            WireEventButtons();
+
+            if (_events != null)
+            {
+                _events.EventTriggered += HandleEventTriggered;
+                _events.EventResolved += HandleEventResolved;
+                _events.EventExpired += HandleEventExpired;
+                _events.EventCleared += HandleEventCleared;
+            }
+
+            RefreshEvent();
 
             if (_promptText != null)
             {
@@ -161,6 +185,16 @@ namespace HotelTycoon.UI
             {
                 _localization.LanguageChanged -= HandleLanguageChanged;
             }
+
+            UnwireEventButtons();
+
+            if (_events != null)
+            {
+                _events.EventTriggered -= HandleEventTriggered;
+                _events.EventResolved -= HandleEventResolved;
+                _events.EventExpired -= HandleEventExpired;
+                _events.EventCleared -= HandleEventCleared;
+            }
         }
 
         // ----- Event handlers -----------------------------------------------
@@ -208,6 +242,7 @@ namespace HotelTycoon.UI
         private void HandleLanguageChanged(GameLanguage language)
         {
             RefreshAll();
+            RefreshEvent();
         }
 
         private void HandleStarRatingChanged(float stars)
@@ -322,6 +357,169 @@ namespace HotelTycoon.UI
             }
 
             _speedText.text = _localization.Get(LocKeys.HudSpeed, label);
+        }
+
+        // ----- Random event banner -------------------------------------------
+
+        private void HandleEventTriggered(HotelEventData data)
+        {
+            RefreshEvent();
+        }
+
+        private void HandleEventResolved(HotelEventData data, EventChoice choice, bool applied)
+        {
+            RefreshEvent();
+        }
+
+        private void HandleEventExpired(HotelEventData data)
+        {
+            RefreshEvent();
+        }
+
+        private void HandleEventCleared()
+        {
+            RefreshEvent();
+        }
+
+        /// <summary>
+        /// Renders the active event and its two possible answers. When nothing is
+        /// pending the banner is hidden, so the HUD stays clean on calm days.
+        /// </summary>
+        public void RefreshEvent()
+        {
+            bool pending = _events != null && _events.HasPendingEvent;
+
+            if (_eventPanel != null)
+            {
+                _eventPanel.SetActive(pending);
+            }
+
+            if (!pending)
+            {
+                if (_eventText != null)
+                {
+                    _eventText.text = string.Empty;
+                }
+
+                SetEventButton(0, null);
+                SetEventButton(1, null);
+                return;
+            }
+
+            HotelEventDefinition definition = EventCatalog.DefinitionOf(_events.ActiveEvent.Type);
+            if (definition == null || _localization == null)
+            {
+                return;
+            }
+
+            if (_eventText != null)
+            {
+                _eventText.text = _localization.Get(
+                    LocKeys.EventBannerLine,
+                    _localization.Get(definition.TitleKey),
+                    _localization.Get(definition.DescriptionKey,
+                        CurrencyFormatter.Format(_events.InspectorGrant)));
+            }
+
+            SetEventButton(0, definition.FirstChoice);
+            SetEventButton(1, definition.HasSecondChoice ? definition.SecondChoice : EventChoice.None);
+        }
+
+        private void SetEventButton(int index, EventChoice? choice)
+        {
+            if (_eventChoiceButtons == null || index >= _eventChoiceButtons.Length)
+            {
+                return;
+            }
+
+            Button button = _eventChoiceButtons[index];
+            if (button == null)
+            {
+                return;
+            }
+
+            EventChoice value = choice ?? EventChoice.None;
+            bool visible = choice.HasValue && value != EventChoice.None;
+            button.gameObject.SetActive(visible);
+
+            if (!visible || _localization == null)
+            {
+                return;
+            }
+
+            string label = value == EventChoice.PayGenerator && _events != null
+                ? _localization.Get(EventCatalog.ChoiceLocKey(value),
+                    CurrencyFormatter.Format(_events.GeneratorCost))
+                : _localization.Get(EventCatalog.ChoiceLocKey(value));
+
+            TMP_Text text = button.GetComponentInChildren<TMP_Text>();
+            if (text != null)
+            {
+                text.text = label;
+            }
+        }
+
+        private void OnEventChoice(int index)
+        {
+            if (_events == null || !_events.HasPendingEvent)
+            {
+                return;
+            }
+
+            HotelEventDefinition definition = EventCatalog.DefinitionOf(_events.ActiveEvent.Type);
+            if (definition == null)
+            {
+                return;
+            }
+
+            EventChoice choice = index == 0
+                ? definition.FirstChoice
+                : (definition.HasSecondChoice ? definition.SecondChoice : EventChoice.None);
+
+            if (choice == EventChoice.None)
+            {
+                return;
+            }
+
+            _events.Resolve(choice);
+            RefreshEvent();
+        }
+
+        private void WireEventButtons()
+        {
+            if (_eventChoiceButtons == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _eventChoiceButtons.Length; i++)
+            {
+                Button button = _eventChoiceButtons[i];
+                if (button == null)
+                {
+                    continue;
+                }
+
+                int index = i;
+                button.onClick.AddListener(() => OnEventChoice(index));
+            }
+        }
+
+        private void UnwireEventButtons()
+        {
+            if (_eventChoiceButtons == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _eventChoiceButtons.Length; i++)
+            {
+                Button button = _eventChoiceButtons[i];
+                if (button != null)
+                {
+                    button.onClick.RemoveAllListeners();
+                }
+            }
         }
 
         // ----- Notifications -------------------------------------------------

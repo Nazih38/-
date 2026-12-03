@@ -7,9 +7,12 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using HotelTycoon.AI;
+using HotelTycoon.Audio;
 using HotelTycoon.Core;
+using HotelTycoon.Events;
 using HotelTycoon.Hotel;
 using HotelTycoon.Housekeeping;
+using HotelTycoon.Progression;
 using HotelTycoon.Staff;
 using HotelTycoon.UI;
 using TMPro;
@@ -42,6 +45,10 @@ internal static class Program
     private static ManagementUI _management;
     private static StaffManager _staff;
     private static UpgradeManager _upgrades;
+    private static PricingManager _pricing;
+    private static EventManager _events;
+    private static MilestoneManager _milestones;
+    private static AudioManager _audio;
     private static HUDManager _hud;
     private static LocalizationManager _loc;
 
@@ -61,6 +68,7 @@ internal static class Program
     private static int _lastLoggedHour = -1;
     private static string _uiRoomNumber = "?";
     private static int _roomStateCycles;
+    private static decimal _lastPurchaseAmount;
 
     private static int Main()
     {
@@ -79,6 +87,10 @@ internal static class Program
         Resolve();
         Subscribe();
         _expectedBalance = StartingBalance;
+
+        // Phase 4 events are exercised deterministically in their own section, so the
+        // long simulation stays reproducible.
+        _events.AutoTriggerEnabled = false;
 
         Check("4 sellable rooms at boot (floor 2 still locked)",
             _hotel.TotalRoomCount == 4 && _hotel.SellableRoomCount == 4,
@@ -441,6 +453,7 @@ internal static class Program
         // ------------------------------------------------------------------
         RunPhaseTwoChecks();
         RunPhaseThreeChecks();
+        RunPhaseFourChecks();
 
         // ------------------------------------------------------------------
         Section("SIMULATION LOG");
@@ -849,9 +862,8 @@ internal static class Program
             : RoomUpgradePurchaseResult.NoRoom;
 
         Check("Buying a Smart TV charges exactly $250.00",
-            bought == RoomUpgradePurchaseResult.Purchased &&
-            cashBeforeUpgrade - _economy.Balance == 250m,
-            Money(cashBeforeUpgrade - _economy.Balance));
+            bought == RoomUpgradePurchaseResult.Purchased && _lastPurchaseAmount == 250m,
+            Money(_lastPurchaseAmount) + " (net " + Money(cashBeforeUpgrade - _economy.Balance) + ")");
         Check("An upgrade raises that room's nightly rate by $15.00",
             shopRoom != null && shopRoom.NightlyRate == rackRate + 15m,
             shopRoom == null ? "n/a" : Money(rackRate) + " -> " + Money(shopRoom.NightlyRate));
@@ -1047,8 +1059,8 @@ internal static class Program
         bool unlocked = _upgrades.TryUnlockFloorTwo() == FloorTwoUnlockResult.Unlocked;
 
         Check("Unlocking floor 2 charges exactly $2,000.00",
-            unlocked && cashBeforeFloor - _economy.Balance == 2000m,
-            Money(cashBeforeFloor - _economy.Balance));
+            unlocked && _lastPurchaseAmount == 2000m,
+            Money(_lastPurchaseAmount) + " (net " + Money(cashBeforeFloor - _economy.Balance) + ")");
         Check("Floor 2 doubles the sellable rooms to 8",
             _hotel.IsFloorTwoUnlocked && _hotel.TotalRoomCount == 8 && _hotel.SellableRoomCount == 8,
             _hotel.TotalRoomCount + " sellable of " + _hotel.BuiltRoomCount + " built");
@@ -1155,7 +1167,8 @@ internal static class Program
         string savePath3 = GetField<SaveLoadManager>(_gm, "_saveLoad").SavePath;
         HotelSaveData parsed3 = JsonUtility.FromJson<HotelSaveData>(File.ReadAllText(savePath3));
 
-        Check("The save file is version 3", parsed3 != null && parsed3.version == 3,
+        Check("The save file is version 4 (Phase 4 schema)",
+            parsed3 != null && parsed3.version == 4,
             "version " + (parsed3?.version ?? -1));
         Check("The save stores the roster and the floor 2 flag",
             parsed3.staff.Count == staffCountBefore && parsed3.floorTwoUnlocked == floorBefore,
@@ -1249,6 +1262,655 @@ internal static class Program
         Check("No errors were logged during the Phase 3 scenarios", _errors == 0, _errors + " errors");
 
         _autoDesk = true;
+    }
+
+    // ----- Phase 4 scenarios -----------------------------------------------
+
+    /// <summary>
+    /// Exercises the four Phase 4 systems against the real managers: every random event
+    /// and its choices, the five pricing steps and their trade-offs, the six one-time
+    /// milestones, the audio cue dispatch plus mute, and the v4 save with v1/v2/v3
+    /// migration.
+    /// </summary>
+    private static void RunPhaseFourChecks()
+    {
+        _autoDesk = false;
+        _events.AutoTriggerEnabled = false;
+        _events.Clear();
+
+        // Empty the hotel so each event hits a single, predictable in-house guest.
+        for (int i = 0; i < _hotel.Rooms.Count; i++)
+        {
+            RoomController occupied = _hotel.Rooms[i];
+            if (occupied != null && occupied.CurrentGuest != null)
+            {
+                _hotel.CheckOutRoom(occupied, occupied.CurrentGuest);
+            }
+        }
+
+        Run(2);
+
+        const decimal capital = 5000m;
+        _economy.SetBalance(_economy.Balance + capital);
+        _expectedBalance += capital;
+
+        Section("14. PHASE 4 · RANDOM DAILY EVENTS");
+
+        Check("A resolved event leaves no banner behind",
+            !_events.HasPendingEvent && _events.ActiveEvent == null);
+
+        float normalInterval = _spawner.EffectiveSpawnInterval;
+        bool waveStarted = _events.TriggerEvent(EventType.TouristWave);
+        Check("The tourist wave becomes the active event",
+            waveStarted && _events.HasPendingEvent && _events.ActiveEvent.Type == EventType.TouristWave,
+            _events.ActiveEvent == null ? "none" : _events.ActiveEvent.Type.ToString());
+        Check("The wave speeds arrivals up by 50%",
+            Nearly(_spawner.ArrivalRateMultiplier, 1.5f) &&
+            Nearly(_spawner.EffectiveSpawnInterval, normalInterval / 1.5f),
+            $"{normalInterval:0.0}s -> {_spawner.EffectiveSpawnInterval:0.0}s");
+
+        GuestData budgetProbe = SynthGuest(1, 100f);
+        Check("The wave raises guest budgets by 20%",
+            _hotel.EffectiveGuestBudget(budgetProbe) == 120m,
+            Money(_hotel.EffectiveGuestBudget(budgetProbe)));
+        Check("The wave resolves with an acknowledgement",
+            _events.Resolve(EventChoice.Acknowledge) == EventResolutionResult.Resolved &&
+            !_events.HasPendingEvent);
+        Check("Resolving the same event twice is refused",
+            _events.Resolve(EventChoice.Acknowledge) == EventResolutionResult.AlreadyResolved);
+
+        RoomController outageRoom = FreeRoom("202");
+        GuestData outageGuest = SynthGuest(1, 900f);
+        outageGuest.fullName = "Outage Probe";
+        bool outageIn = outageRoom != null &&
+            _hotel.TryCheckIn(outageGuest, outageRoom, out CheckInFailureReason _);
+        if (outageIn) RecordCheckIn(outageGuest, outageRoom);
+
+        float satisfactionBeforeOutage = outageGuest.satisfaction;
+        decimal cashBeforeGenerator = _economy.Balance;
+        bool outageStarted = _events.TriggerEvent(EventType.PowerOutage);
+        EventResolutionResult generator = _events.Resolve(EventChoice.PayGenerator);
+
+        Check("The power outage offers a paid generator choice",
+            outageStarted && generator == EventResolutionResult.Resolved,
+            generator.ToString());
+        Check("The emergency generator costs exactly $120.00",
+            cashBeforeGenerator - _economy.Balance == 120m,
+            Money(cashBeforeGenerator - _economy.Balance));
+        Check("Paying for the generator protects every guest's satisfaction",
+            outageIn && Nearly(outageGuest.satisfaction, satisfactionBeforeOutage),
+            $"{satisfactionBeforeOutage:0} -> {outageGuest.satisfaction:0}");
+
+        float satisfactionBeforeWait = outageGuest.satisfaction;
+        _events.TriggerEvent(EventType.PowerOutage);
+        _events.Resolve(EventChoice.WaitOutage);
+        Check("Waiting out the outage costs every guest 10 satisfaction",
+            Nearly(outageGuest.satisfaction, Mathf.Max(0f, satisfactionBeforeWait - 10f)),
+            $"{satisfactionBeforeWait:0} -> {outageGuest.satisfaction:0}");
+
+        bool noiseStarted = _events.TriggerEvent(EventType.NoiseComplaint);
+        Check("A noise complaint targets the occupied floor",
+            noiseStarted && _events.ActiveEvent.floor == outageRoom.Data.floor,
+            _events.ActiveEvent == null ? "none" : "floor " + _events.ActiveEvent.floor);
+
+        float satisfactionBeforeNoise = outageGuest.satisfaction;
+        _events.Resolve(EventChoice.AddressNoise);
+        Check("Settling the noise complaint is free",
+            Nearly(outageGuest.satisfaction, satisfactionBeforeNoise),
+            $"{satisfactionBeforeNoise:0} -> {outageGuest.satisfaction:0}");
+
+        _events.TriggerEvent(EventType.NoiseComplaint);
+        float satisfactionBeforeIgnore = outageGuest.satisfaction;
+        _events.Tick(_time.Day + 1, 0);
+        Check("An ignored complaint expires and costs 12 satisfaction",
+            !_events.HasPendingEvent &&
+            Nearly(outageGuest.satisfaction, Mathf.Max(0f, satisfactionBeforeIgnore - 12f)),
+            $"{satisfactionBeforeIgnore:0} -> {outageGuest.satisfaction:0}");
+
+        if (outageIn)
+        {
+            _hotel.CheckOutRoom(outageRoom, outageGuest);
+        }
+
+        // --- Mystery quality inspector ------------------------------------
+        RoomController inspectorRoom = FreeRoom("201");
+        // Earlier scenarios may have left the room already inspected; reset it so the
+        // inspection in this scenario is the one being proven.
+        if (inspectorRoom != null)
+        {
+            inspectorRoom.ClearInspection();
+        }
+
+        _upgrades.TryPurchase(inspectorRoom, RoomUpgradeType.SmartTv);
+        bool inspectorInspected = _hotel.TryInspectRoom(inspectorRoom);
+
+        int waitingBeforeInspector = _hotel.WaitingGuestCount;
+        bool inspectorStarted = _events.TriggerEvent(EventType.QualityInspector);
+        GuestData inspector = FindInspectorInQueue();
+
+        Check("The inspector arrives as a waiting guest",
+            inspectorStarted && inspector != null &&
+            _hotel.WaitingGuestCount == waitingBeforeInspector + 1,
+            "waiting " + _hotel.WaitingGuestCount);
+
+        _events.Resolve(EventChoice.Acknowledge);
+        bool inspectorIn = inspector != null && inspectorRoom != null &&
+            _hotel.TryCheckIn(inspector, inspectorRoom, out CheckInFailureReason _);
+        if (inspectorIn) RecordCheckIn(inspector, inspectorRoom);
+        Check("The inspector books the inspected, upgraded room",
+            inspectorIn && inspectorInspected && inspector.roomWasInspected &&
+            inspectorRoom.UpgradeCount > 0,
+            StateOf(inspectorRoom) + " · inspect=" + inspectorInspected +
+            " · wasInspected=" + (inspector != null && inspector.roomWasInspected) +
+            " · upgrades=" + (inspectorRoom == null ? -1 : inspectorRoom.UpgradeCount));
+
+        decimal cashBeforeGrant = _economy.Balance;
+        if (inspectorIn)
+        {
+            _hotel.CheckOutRoom(inspectorRoom, inspector);
+        }
+
+        GuestReview grantReview = _hotel.Reviews.Count > 0 ? _hotel.Reviews[0] : null;
+        Check("A good inspection pays the $250.00 excellence grant",
+            inspectorIn && _economy.Balance - cashBeforeGrant == 250m,
+            Money(_economy.Balance - cashBeforeGrant));
+        Check("The inspector leaves a five star review",
+            grantReview != null && grantReview.stars == 5 &&
+            grantReview.commentKey == LocKeys.ReviewInspectorGrant,
+            grantReview == null ? "no review" : grantReview.stars + "★ " + grantReview.commentKey);
+
+        // --- A poor inspection pays nothing --------------------------------
+        RoomController plainInspectorRoom = FreeRoom("102");
+        _events.TriggerEvent(EventType.QualityInspector);
+        GuestData secondInspector = FindInspectorInQueue();
+        _events.Resolve(EventChoice.Acknowledge);
+
+        bool secondIn = secondInspector != null && plainInspectorRoom != null &&
+            _hotel.TryCheckIn(secondInspector, plainInspectorRoom, out CheckInFailureReason _);
+        if (secondIn) RecordCheckIn(secondInspector, plainInspectorRoom);
+
+        decimal cashBeforeNoGrant = _economy.Balance;
+        if (secondIn)
+        {
+            _hotel.CheckOutRoom(plainInspectorRoom, secondInspector);
+        }
+
+        Check("An unremarkable room earns no excellence grant",
+            secondIn && _economy.Balance == cashBeforeNoGrant,
+            Money(_economy.Balance - cashBeforeNoGrant));
+
+        // --- HUD banner and choice buttons ---------------------------------
+        GameObject eventPanel = GetField<GameObject>(_hud, "_eventPanel");
+        TMP_Text eventText = GetField<TMP_Text>(_hud, "_eventText");
+        Button[] eventChoices = GetField<Button[]>(_hud, "_eventChoiceButtons");
+
+        _events.TriggerEvent(EventType.PowerOutage);
+        _hud.RefreshEvent();
+
+        Check("The HUD shows a localized banner for the active event",
+            eventPanel != null && eventPanel.activeSelf && eventText != null &&
+            eventText.text.Contains(_loc.Get(LocKeys.EventPowerOutageTitle)),
+            eventText == null ? "no text" : eventText.text);
+        Check("The banner offers both outage choices",
+            eventChoices != null && eventChoices.Length == 2 &&
+            eventChoices[0].gameObject.activeSelf && eventChoices[1].gameObject.activeSelf);
+
+        decimal cashBeforeBanner = _economy.Balance;
+        eventChoices[0].onClick.Invoke();
+
+        Check("Clicking the banner button resolves the event",
+            !_events.HasPendingEvent && !eventPanel.activeSelf &&
+            cashBeforeBanner - _economy.Balance == 120m,
+            Money(cashBeforeBanner - _economy.Balance));
+
+        // --- Midnight roll --------------------------------------------------
+        _events.AutoTriggerEnabled = true;
+        SetField(_events, "_chance", 1f);
+        SetField(_events, "_lastEventDay", 0);
+
+        int dayRolled = _time.Day + 1;
+        bool rolled = _events.BeginDay(dayRolled);
+        Check("A day with a 100% chance rolls exactly one event",
+            rolled && _events.HasPendingEvent && _events.LastEventDay == dayRolled,
+            rolled ? _events.ActiveEvent.Type.ToString() : "no event");
+
+        _events.AutoTriggerEnabled = false;
+        _events.Clear();
+
+        Check("Clearing an event hides the banner and resets modifiers",
+            !_events.HasPendingEvent && _hotel.GuestBudgetMultiplier == 1f &&
+            Nearly(_spawner.ArrivalRateMultiplier, 1f),
+            "budget x" + _hotel.GuestBudgetMultiplier);
+
+        // ------------------------------------------------------------------
+        Section("15. PHASE 4 · DYNAMIC PRICING");
+
+        RoomController pricedRoom = FreeRoom("201");
+        // 201 carries the Smart TV bought by the inspector scenario, so the rack rate
+        // here already includes that permanent upgrade lift.
+        decimal rackRate = pricedRoom != null ? pricedRoom.NightlyRate : 0m;
+
+        Check("The hotel opens at the rack rate", _pricing.StepIndex == PricingCatalog.BaseStep &&
+            _pricing.Multiplier == 1m && pricedRoom.NightlyRate == rackRate,
+            Money(pricedRoom == null ? 0m : pricedRoom.NightlyRate));
+
+        Check("The five steps run from -20% to +20%",
+            PricingCatalog.Count == 5 && PricingCatalog.MultiplierAt(0) == 0.8m &&
+            PricingCatalog.MultiplierAt(1) == 0.9m && PricingCatalog.MultiplierAt(2) == 1m &&
+            PricingCatalog.MultiplierAt(3) == 1.1m && PricingCatalog.MultiplierAt(4) == 1.2m);
+
+        _pricing.SetStep(4);
+        Check("The +20% step raises the nightly rate by a fifth",
+            _pricing.StepIndex == 4 && _hotel.PriceMultiplier == 1.2m &&
+            pricedRoom.NightlyRate == decimal.Round(
+                (pricedRoom.BaseNightlyRate + pricedRoom.UpgradeRateBonus) * 1.2m, 2),
+            Money(pricedRoom.NightlyRate));
+
+        GuestData tightBudget = SynthGuest(1, (float)(rackRate * 1.05m));
+        Check("Overpricing turns away guests on tight budgets",
+            FailureOf(tightBudget, pricedRoom) == CheckInFailureReason.CannotAfford,
+            "budget " + Money((decimal)tightBudget.budget));
+
+        _pricing.SetStep(2);
+        bool tightIn = _hotel.TryCheckIn(tightBudget, pricedRoom, out CheckInFailureReason tightReason);
+        if (tightIn) RecordCheckIn(tightBudget, pricedRoom);
+        Check("The same guest books at the rack rate",
+            tightIn, tightReason.ToString());
+        if (tightIn)
+        {
+            _hotel.CheckOutRoom(pricedRoom, tightBudget);
+        }
+
+        RoomController moodRoom = FreeRoom("102");
+        GuestData premiumGuest = SynthGuest(1, 2000f);
+        premiumGuest.fullName = "Premium Mood Probe";
+        float premiumBefore = premiumGuest.satisfaction;
+        float premiumComfort = moodRoom != null
+            ? moodRoom.UpgradeSatisfactionBonus + (moodRoom.IsInspected ? 8f : 0f)
+            : 0f;
+        _pricing.SetStep(4);
+        bool premiumIn = _hotel.TryCheckIn(premiumGuest, moodRoom, out CheckInFailureReason _);
+        if (premiumIn) RecordCheckIn(premiumGuest, moodRoom);
+
+        Check("A +20% rate costs 5 satisfaction for value for money",
+            premiumIn && Nearly(premiumGuest.satisfaction, premiumBefore - 5f + premiumComfort),
+            $"{premiumBefore:0} -> {premiumGuest.satisfaction:0} (comfort +{premiumComfort:0})");
+        if (premiumIn)
+        {
+            _hotel.CheckOutRoom(moodRoom, premiumGuest);
+        }
+
+        Check("The premium step slows arrivals down",
+            Nearly(_spawner.ArrivalRateMultiplier, 0.85f),
+            "x" + _spawner.ArrivalRateMultiplier);
+
+        RoomController discountRoom = FreeRoom("102");
+        GuestData discountGuest = SynthGuest(1, 2000f);
+        discountGuest.fullName = "Discount Mood Probe";
+        float discountBefore = discountGuest.satisfaction;
+        float discountComfort = discountRoom != null
+            ? discountRoom.UpgradeSatisfactionBonus + (discountRoom.IsInspected ? 8f : 0f)
+            : 0f;
+        _pricing.SetStep(0);
+        bool discountIn = _hotel.TryCheckIn(discountGuest, discountRoom, out CheckInFailureReason _);
+        if (discountIn) RecordCheckIn(discountGuest, discountRoom);
+
+        Check("The -20% step multiplies the rate by 0.8",
+            discountRoom.NightlyRate == decimal.Round(
+                (discountRoom.BaseNightlyRate + discountRoom.UpgradeRateBonus) * 0.8m, 2),
+            Money(discountRoom.NightlyRate));
+        Check("A discount buys 4 satisfaction points",
+            discountIn && Nearly(discountGuest.satisfaction, discountBefore + 4f + discountComfort),
+            $"{discountBefore:0} -> {discountGuest.satisfaction:0} (comfort +{discountComfort:0})");
+        Check("Discounts lift demand for the day",
+            Nearly(_spawner.ArrivalRateMultiplier, 1.2f),
+            "x" + _spawner.ArrivalRateMultiplier);
+        if (discountIn)
+        {
+            _hotel.CheckOutRoom(discountRoom, discountGuest);
+        }
+
+        Check("An out-of-range pricing step is refused",
+            !_pricing.SetStep(7) && !_pricing.SetStep(-1) && _pricing.StepIndex == 0);
+
+        // --- Pricing controls in the management screen ---------------------
+        _management.Open();
+        Button[] priceButtons = GetField<Button[]>(_management, "_priceButtons");
+        TMP_Text pricingText = GetField<TMP_Text>(_management, "_pricingText");
+
+        priceButtons[2].onClick.Invoke();
+        Check("The management price button sets the rack rate",
+            _pricing.StepIndex == 2 && _hotel.PriceMultiplier == 1m,
+            _pricing.StepIndex.ToString());
+        Check("The pricing line shows the step and the average rate",
+            pricingText != null && pricingText.text.Contains(_loc.Get(LocKeys.PricingStepBase)) &&
+            pricingText.text.Contains(CurrencyFormatter.Format(_hotel.AverageNightlyRate)),
+            pricingText == null ? "no text" : pricingText.text);
+        Check("The active price step greys its button out", !priceButtons[2].interactable);
+
+        Button muteButton = GetField<Button>(_management, "_muteButton");
+        muteButton.onClick.Invoke();
+        Check("The management mute button toggles audio", _audio.Muted,
+            muteButton.GetComponentInChildren<TMP_Text>().text);
+        muteButton.onClick.Invoke();
+        _management.Close();
+
+        // ------------------------------------------------------------------
+        Section("16. PHASE 4 · MILESTONES AND ONE-TIME REWARDS");
+
+        List<MilestoneData> completed = GetField<List<MilestoneData>>(_milestones, "_completed");
+        completed.Clear();
+        Check("Cleared milestones start at zero", _milestones.CompletedCount == 0 &&
+            _milestones.TotalCount == 6);
+
+        RoomController milestoneRoom = FreeRoom("101");
+        GuestData milestoneGuest = SynthGuest(1, 900f);
+        milestoneGuest.fullName = "Milestone Probe";
+        decimal cashBeforeMilestoneCheckIn = _economy.Balance;
+        bool milestoneIn = _hotel.TryCheckIn(milestoneGuest, milestoneRoom, out CheckInFailureReason _);
+        if (milestoneIn) RecordCheckIn(milestoneGuest, milestoneRoom);
+
+        Check("The first real check-in completes its milestone",
+            milestoneIn && _milestones.IsCompleted(MilestoneId.FirstCheckIn));
+        Check("The first check-in pays exactly $50.00",
+            _economy.Balance - cashBeforeMilestoneCheckIn ==
+            milestoneRoom.NightlyRate * milestoneGuest.nights + 50m,
+            Money(_economy.Balance - cashBeforeMilestoneCheckIn));
+
+        _hotel.CheckOutRoom(milestoneRoom, milestoneGuest);
+        RoomController secondRoom = FreeRoom("202");
+        GuestData secondGuest = SynthGuest(1, 900f);
+        secondGuest.fullName = "Milestone Probe Two";
+        decimal cashBeforeSecondCheckIn = _economy.Balance;
+        bool secondMilestoneIn = _hotel.TryCheckIn(secondGuest, secondRoom, out CheckInFailureReason _);
+        if (secondMilestoneIn) RecordCheckIn(secondGuest, secondRoom);
+        _hotel.CheckOutRoom(secondRoom, secondGuest);
+
+        Check("A second check-in pays no second reward",
+            secondMilestoneIn && _economy.Balance - cashBeforeSecondCheckIn ==
+            secondRoom.NightlyRate * secondGuest.nights,
+            Money(_economy.Balance - cashBeforeSecondCheckIn));
+
+        decimal beforeInspection = _economy.Balance;
+        bool inspectionMilestone = _milestones.RecordInspection();
+        Check("The first inspection pays exactly $50.00",
+            inspectionMilestone && !_milestones.RecordInspection() &&
+            _economy.Balance - beforeInspection == 50m,
+            Money(_economy.Balance - beforeInspection));
+
+        decimal beforeUpgrade = _economy.Balance;
+        bool upgradeMilestone = _milestones.RecordUpgrade();
+        Check("The first upgrade pays exactly $100.00",
+            upgradeMilestone && _economy.Balance - beforeUpgrade == 100m,
+            Money(_economy.Balance - beforeUpgrade));
+
+        decimal beforeHire = _economy.Balance;
+        bool hireMilestone = _milestones.RecordHire();
+        Check("The first staff hire pays exactly $100.00",
+            hireMilestone && _economy.Balance - beforeHire == 100m,
+            Money(_economy.Balance - beforeHire));
+
+        // The check-ins above may already have lifted the live rating past 4.0, which is
+        // a legitimate completion. Remove only that record so the payout can be proven.
+        MilestoneData starRecord = completed.FirstOrDefault(m => m.Id == MilestoneId.FourStarRating);
+        if (starRecord != null)
+        {
+            completed.Remove(starRecord);
+        }
+
+        decimal beforeStars = _economy.Balance;
+        bool starMilestone = _milestones.RecordStarRating(4.1f);
+        Check("A 4.0 rating pays exactly $200.00",
+            starMilestone && _economy.Balance - beforeStars == 200m,
+            Money(_economy.Balance - beforeStars));
+        Check("A rating below four stars does not pay twice",
+            !_milestones.RecordStarRating(3.9f) &&
+            _economy.Balance - beforeStars == 200m);
+
+        decimal beforeFloor = _economy.Balance;
+        bool floorMilestone = _milestones.RecordFloorTwo();
+        Check("Unlocking floor 2 pays exactly $300.00",
+            floorMilestone && _economy.Balance - beforeFloor == 300m,
+            Money(_economy.Balance - beforeFloor));
+        Check("All six milestones are completed exactly once",
+            _milestones.CompletedCount == 6 && !_milestones.RecordCheckIn() &&
+            _milestones.IsCompleted(MilestoneId.FourStarRating));
+
+        _management.Open();
+        TMP_Text milestoneText = GetField<TMP_Text>(_management, "_milestoneText");
+        Check("The management screen lists the full milestone ladder",
+            milestoneText != null && milestoneText.text.Contains("6/6") &&
+            milestoneText.text.Contains(_loc.Get(LocKeys.MilestoneFirstCheckInTitle)),
+            milestoneText == null ? "no text" : milestoneText.text.Split('\n')[0]);
+        _management.Close();
+
+        _loc.SetLanguage(GameLanguage.Arabic);
+        Check("Milestone titles are translated to Arabic",
+            _loc.Get(LocKeys.MilestoneFirstCheckInTitle).Contains("تسجيل") &&
+            _loc.Get(LocKeys.MilestoneFloorTwoTitle).Contains("الطابق"),
+            _loc.Get(LocKeys.MilestoneFirstCheckInTitle));
+        _loc.SetLanguage(GameLanguage.English);
+
+        // ------------------------------------------------------------------
+        Section("17. PHASE 4 · AUDIO CUES AND MUTE");
+
+        AudioClip[] clips = new AudioClip[SoundCueCount.Value];
+        for (int i = 0; i < clips.Length; i++)
+        {
+            clips[i] = new AudioClip { name = "cue_" + i };
+        }
+
+        SetField(_audio, "_clips", clips);
+        _audio.Initialize();
+        AudioSource source = _audio.GetComponent<AudioSource>();
+
+        Check("The audio manager owns one AudioSource", source != null);
+        Check("Five gameplay cues are defined",
+            SoundCueCount.Value == 5 && Enum.GetValues(typeof(SoundCue)).Length == 5);
+
+        int cashDispatches = _audio.DispatchCount(SoundCue.CashRegister);
+        int playsBefore = source != null ? source.playCount : 0;
+        _economy.AddRevenue(5m, TransactionCategory.Bonus, "audio probe");
+
+        Check("A recorded transaction plays the cash register chime",
+            _audio.DispatchCount(SoundCue.CashRegister) == cashDispatches + 1 &&
+            source != null && source.playCount == playsBefore + 1 &&
+            source.lastClip == clips[(int)SoundCue.CashRegister],
+            "plays " + (source == null ? -1 : source.playCount));
+
+        _audio.SetMuted(true);
+        int mutedPlays = source != null ? source.playCount : 0;
+        int mutedDispatches = _audio.DispatchCount(SoundCue.CashRegister);
+        _economy.AddRevenue(5m, TransactionCategory.Bonus, "muted audio probe");
+
+        Check("Muting silences playback but keeps the event wiring alive",
+            _audio.DispatchCount(SoundCue.CashRegister) == mutedDispatches + 1 &&
+            source != null && source.playCount == mutedPlays &&
+            source.mute,
+            "plays " + (source == null ? -1 : source.playCount));
+
+        _audio.SetMuted(false);
+
+        int bellDispatches = _audio.DispatchCount(SoundCue.ReceptionBell);
+        _spawner.SpawnGuest();
+        RunUntil(() => _hotel.WaitingGuestCount > 0, 20);
+        Check("A guest arrival rings the reception bell",
+            _audio.DispatchCount(SoundCue.ReceptionBell) > bellDispatches,
+            _audio.DispatchCount(SoundCue.ReceptionBell).ToString());
+
+        int taskDispatches = _audio.DispatchCount(SoundCue.TaskComplete);
+        RoomController repairRoom = _hotel.Rooms.FirstOrDefault(r =>
+            r.Status == RoomStatus.Vacant && r.Data.isEnabled);
+        if (repairRoom != null)
+        {
+            repairRoom.Interact(null);
+            RunUntil(() => repairRoom.Status != RoomStatus.UnderMaintenance, 60);
+        }
+
+        Check("A finished repair plays the task complete cue",
+            repairRoom != null && _audio.DispatchCount(SoundCue.TaskComplete) > taskDispatches,
+            _audio.DispatchCount(SoundCue.TaskComplete).ToString());
+
+        int auditDispatches = _audio.DispatchCount(SoundCue.AuditChime);
+        int auditsBeforeChime = Audits.Count;
+        _time.SetTime(_time.Day, 2, 55);
+        RunUntil(() => Audits.Count > auditsBeforeChime, 180);
+        Check("Opening the night audit plays the audit chime",
+            _audio.DispatchCount(SoundCue.AuditChime) > auditDispatches,
+            _audio.DispatchCount(SoundCue.AuditChime).ToString());
+
+        Check("Events and milestones play the notification tone",
+            _audio.DispatchCount(SoundCue.Notification) > 0,
+            _audio.DispatchCount(SoundCue.Notification).ToString());
+
+        // ------------------------------------------------------------------
+        Section("18. PHASE 4 · SAVE / LOAD (v4) AND v1/v2/v3 MIGRATION");
+
+        _pricing.SetStep(3);
+        _audio.SetMuted(true);
+        _events.TriggerEvent(EventType.TouristWave);
+        _gm.SaveGame();
+
+        string savePath4 = GetField<SaveLoadManager>(_gm, "_saveLoad").SavePath;
+        HotelSaveData parsed4 = JsonUtility.FromJson<HotelSaveData>(File.ReadAllText(savePath4));
+
+        Check("The save file is version 4", parsed4 != null && parsed4.version == 4,
+            "version " + (parsed4?.version ?? -1));
+        Check("The save stores the price stance and the mute flag",
+            parsed4 != null && Nearly((float)parsed4.priceMultiplier, 1.1f) && parsed4.audioMuted,
+            parsed4 == null ? "no save" : parsed4.priceMultiplier + " / muted=" + parsed4.audioMuted);
+        Check("The save stores all six milestones",
+            parsed4 != null && parsed4.milestones != null && parsed4.milestones.Count == 6,
+            parsed4 == null ? "no save" : parsed4.milestones.Count.ToString());
+        Check("The save stores the pending event",
+            parsed4 != null && parsed4.activeEvent != null &&
+            parsed4.activeEvent.Type == EventType.TouristWave &&
+            parsed4.lastEventDay == _events.LastEventDay,
+            parsed4?.activeEvent == null ? "no event" : parsed4.activeEvent.Type.ToString());
+
+        _errors += Debug.Errors.Count;
+        UnityRuntime.Reset();
+        SceneBootstrap.Build();
+        StepOnce();
+        Resolve();
+        Subscribe();
+        _events.AutoTriggerEnabled = false;
+
+        _restoring = true;
+        bool loadedV4 = _gm.LoadGame();
+        _restoring = false;
+        _time.SetSpeed(GameSpeed.Fast);
+
+        Check("The v4 save reloads", loadedV4);
+        Check("The price stance survives save/load",
+            _pricing.StepIndex == 3 && _hotel.PriceMultiplier == 1.1m &&
+            _hotel.Rooms.All(r => r.PriceMultiplier == 1.1m),
+            _hotel.PriceMultiplier.ToString("0.00"));
+        Check("The milestone ladder survives save/load",
+            _milestones.CompletedCount == 6 &&
+            _milestones.IsCompleted(MilestoneId.FloorTwoExpansion), _milestones.CompletedCount.ToString());
+        Check("The mute flag survives save/load", _audio.Muted);
+        Check("A pending tourist wave survives save/load",
+            _events.HasPendingEvent && _events.ActiveEvent.Type == EventType.TouristWave &&
+            _hotel.GuestBudgetMultiplier == 1.2f && Nearly(_spawner.ArrivalRateMultiplier, 1.5f),
+            _events.HasPendingEvent ? _events.ActiveEvent.Type.ToString() : "cleared");
+
+        _audio.SetMuted(false);
+        _events.Clear();
+        _pricing.SetStep(2);
+
+        // --- v3 -> v4 migration -------------------------------------------
+        const string v3Json =
+            "{\"version\":3,\"day\":4,\"hour\":10,\"minute\":15,\"balanceCents\":300000," +
+            "\"language\":0,\"roomRevenueSinceAudit\":120.0,\"roomNightsSinceAudit\":1," +
+            "\"extrasRevenueSinceAudit\":25.0,\"commissionSinceAudit\":12.0," +
+            "\"maintenanceSinceAudit\":150.0,\"payrollSinceAudit\":60.0," +
+            "\"utilitiesSinceAudit\":50.0,\"floorTwoUnlocked\":false,\"staff\":[]," +
+            "\"starRating\":3.2,\"starRatingBonus\":0.0,\"guests\":[]," +
+            "\"rooms\":[{\"roomId\":\"room_101\",\"roomNumber\":\"101\",\"floor\":1," +
+            "\"roomType\":1,\"maxOccupancy\":2,\"nightlyRate\":89.0,\"status\":0}]}";
+
+        HotelSaveData legacy3 = JsonUtility.FromJson<HotelSaveData>(v3Json);
+        Check("A version 3 save parses", legacy3 != null && legacy3.version == 3);
+        Check("Phase 4 fields default cleanly on a v3 save",
+            legacy3 != null && legacy3.priceMultiplier == 1.0 && !legacy3.audioMuted &&
+            legacy3.activeEvent == null && legacy3.lastEventDay == 0 &&
+            legacy3.milestones != null && legacy3.milestones.Count == 0,
+            legacy3 == null ? "no save" : legacy3.priceMultiplier + " / events " + legacy3.lastEventDay);
+
+        int errorsBeforeV3 = Debug.Errors.Count;
+        _restoring = true;
+        _economy.ReadFrom(legacy3);
+        _hotel.ReadFrom(legacy3);
+        _staff.ReadFrom(legacy3);
+        _upgrades.ReadFrom(legacy3);
+        _pricing.ReadFrom(legacy3);
+        _events.ReadFrom(legacy3);
+        _milestones.ReadFrom(legacy3);
+        _audio.ReadFrom(legacy3);
+        _restoring = false;
+
+        Check("A v3 save loads with no errors and a clean Phase 4 state",
+            Debug.Errors.Count == errorsBeforeV3 && _economy.Balance == 3000m &&
+            _pricing.StepIndex == PricingCatalog.BaseStep && _milestones.CompletedCount == 0 &&
+            !_audio.Muted && !_events.HasPendingEvent,
+            $"{Money(_economy.Balance)} · step {_pricing.StepIndex} · {_milestones.CompletedCount} milestones");
+        RoomController legacyRoom = _hotel.Rooms.FirstOrDefault(r => r.RoomNumber == "101");
+        Check("A v3 room keeps its rack rate when no price was saved",
+            legacyRoom != null && legacyRoom.NightlyRate == legacyRoom.BaseNightlyRate &&
+            legacyRoom.PriceMultiplier == 1m,
+            legacyRoom == null ? "missing" : Money(legacyRoom.NightlyRate));
+
+        // --- v1 migration still works with the v4 schema -------------------
+        const string v1Json =
+            "{\"version\":1,\"day\":2,\"hour\":9,\"minute\":0,\"balanceCents\":123456," +
+            "\"language\":0,\"roomRevenueSinceAudit\":0.0,\"rooms\":[]}";
+
+        HotelSaveData legacy1 = JsonUtility.FromJson<HotelSaveData>(v1Json);
+        Check("A version 1 save still parses into the v4 schema",
+            legacy1 != null && legacy1.version == 1 && legacy1.priceMultiplier == 1.0 &&
+            legacy1.milestones != null && legacy1.milestones.Count == 0 &&
+            legacy1.activeEvent == null);
+
+        _restoring = true;
+        _hotel.ReadFrom(legacy1);
+        _pricing.ReadFrom(legacy1);
+        _events.ReadFrom(legacy1);
+        _milestones.ReadFrom(legacy1);
+        _audio.ReadFrom(legacy1);
+        _restoring = false;
+
+        Check("A v1 save applies a neutral price and no milestones",
+            _hotel.PriceMultiplier == 1m && _milestones.CompletedCount == 0 &&
+            _hotel.Rooms.All(r => r.NightlyRate == r.BaseNightlyRate + r.UpgradeRateBonus));
+
+        // --- Localization --------------------------------------------------
+        LocKeysAudit english = AuditKeys(GameLanguage.English);
+        LocKeysAudit arabic = AuditKeys(GameLanguage.Arabic);
+
+        Check("Every Phase 4 key resolves in English (0 missing)",
+            english.Missing == 0 && english.Total >= 180,
+            english.Missing + " missing of " + english.Total);
+        Check("Every Phase 4 key resolves in Arabic (0 missing, all translated)",
+            arabic.Missing == 0 && arabic.Different >= english.Total - 14,
+            arabic.Missing + " missing · " + arabic.Different + " translated of " + arabic.Total);
+        Check("Event and pricing labels are bilingual",
+            _loc.Get(LocKeys.EventPowerOutageTitle) != LocKeys.EventPowerOutageTitle &&
+            _loc.Get(LocKeys.PricingStepPlus20) != LocKeys.PricingStepPlus20 &&
+            _loc.Get(LocKeys.AudioMute) != LocKeys.AudioMute);
+        _loc.SetLanguage(GameLanguage.English);
+
+        _errors += Debug.Errors.Count;
+        Check("No errors were logged during the Phase 4 scenarios", _errors == 0, _errors + " errors");
+
+        _autoDesk = true;
+    }
+
+    private static GuestData FindInspectorInQueue()
+    {
+        List<GuestData> waiting = new List<GuestData>();
+        _hotel.CopyWaitingGuests(waiting);
+        return waiting.FirstOrDefault(g => g != null && g.isInspector);
     }
 
     private static string StateOf(RoomController room)
@@ -1529,10 +2191,18 @@ internal static class Program
         {
             if (record.Category == TransactionCategory.Utilities ||
                 record.Category == TransactionCategory.Payroll ||
-                record.Category == TransactionCategory.Purchase)
+                record.Category == TransactionCategory.Purchase ||
+                record.Category == TransactionCategory.Bonus)
             {
                 _expectedBalance += record.Amount;
                 Log($"{Stamp()} {record.Category} {record.Description} {Money(record.Amount)}");
+            }
+
+            // Milestone rewards can land in the same instant as a purchase, so the
+            // scenario checks read the purchase itself instead of the net balance.
+            if (record.Category == TransactionCategory.Purchase && record.Amount < 0m)
+            {
+                _lastPurchaseAmount = -record.Amount;
             }
         };
 
@@ -1574,6 +2244,10 @@ internal static class Program
         _management = UnityEngine.Object.FindObjectOfType<ManagementUI>();
         _staff = UnityEngine.Object.FindObjectOfType<StaffManager>();
         _upgrades = UnityEngine.Object.FindObjectOfType<UpgradeManager>();
+        _pricing = UnityEngine.Object.FindObjectOfType<PricingManager>();
+        _events = UnityEngine.Object.FindObjectOfType<EventManager>();
+        _milestones = UnityEngine.Object.FindObjectOfType<MilestoneManager>();
+        _audio = UnityEngine.Object.FindObjectOfType<AudioManager>();
         _hud = UnityEngine.Object.FindObjectOfType<HUDManager>();
         _loc = UnityEngine.Object.FindObjectOfType<LocalizationManager>();
 
@@ -1632,7 +2306,8 @@ internal static class Program
         string[] fields =
         {
             "_time", "_economy", "_saveLoad", "_localization", "_hotel",
-            "_housekeeping", "_spawner", "_staff", "_upgrades", "_playerInteraction",
+            "_housekeeping", "_spawner", "_staff", "_upgrades", "_pricing",
+            "_events", "_milestones", "_audio", "_playerInteraction",
             "_hud", "_frontDeskUI", "_nightAuditUI", "_managementUI"
         };
 
@@ -1644,7 +2319,8 @@ internal static class Program
         string[] fields =
         {
             "_time", "_economy", "_saveLoad", "_localization", "_hotel",
-            "_housekeeping", "_spawner", "_staff", "_upgrades", "_playerInteraction",
+            "_housekeeping", "_spawner", "_staff", "_upgrades", "_pricing",
+            "_events", "_milestones", "_audio", "_playerInteraction",
             "_hud", "_frontDeskUI", "_nightAuditUI", "_managementUI"
         };
 
